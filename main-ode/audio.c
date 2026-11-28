@@ -94,7 +94,7 @@ void audio_fill(void)
         int b = i % AUD_BUFS;
         if (aud_buf_state[b] != 0)
             continue;
-        uint32_t pos = aud_pos;
+        uint32_t pos = aud_cur_start;
         uint32_t end = aud_end;
         uint32_t len, rest;
         if (pos + AUD_CHUNK < end) {
@@ -104,43 +104,43 @@ void audio_fill(void)
             len = end - pos;
             rest = pos + AUD_CHUNK - end;
         }
-        LOG("AUD", "reading from 0x%08X len 0x%08X into buf %d\n", aud_pos, len, b);
-        aud_read(aud_pos, len, aud_file_buf, aud_fd);
+        LOG("AUD", "reading from 0x%08X len 0x%08X into buf %d\n", aud_cur_start, len, b);
+        aud_read(aud_cur_start, len, aud_file_buf, aud_fd);
         adpcm_decode(aud_file_buf, aud_pcm[b], len);
-        aud_pos += len;
+        aud_cur_start += len;
         if (pos + AUD_CHUNK >= end) {
             if (!aud_loop) {
                 if (aud_next_start == 0) {
                     memset(&aud_pcm[b][len], 0, rest);
                     aud_last_len = len;
                     aud_set_buf_state(b, 2);
-                    LOG("AUD", "track terminating at 0x%08X\n", aud_pos);
+                    LOG("AUD", "track terminating at 0x%08X\n", aud_cur_start);
                     aud_playing = 0;
                     return;
                 }
                 uint32_t next = aud_next_start, next_len = aud_next_len;
                 aud_loop_start = next;
-                aud_cur_start = next;
-                aud_cur_len = next_len;
                 aud_pos = next;
+                aud_cur_len = next_len;
+                aud_cur_start = next;
                 aud_end = next + next_len;
                 aud_next_start = 0;
                 aud_next_len = 0;
                 adpcm_reset();
-                aud_read(aud_pos, rest, aud_file_buf, aud_fd);
-                LOG("AUD", "NEXT read from 0x%08X len 0x%08X\n", aud_pos, rest);
+                aud_read(aud_cur_start, rest, aud_file_buf, aud_fd);
+                LOG("AUD", "NEXT read from 0x%08X len 0x%08X\n", aud_cur_start, rest);
                 adpcm_decode(aud_file_buf, &aud_pcm[b][len * 7 / 8], rest);
                 aud_set_buf_state(b, 1);
-                LOG("AUD", "track playing next at 0x%08X\n", aud_pos);
-                aud_pos += rest;
+                LOG("AUD", "track playing next at 0x%08X\n", aud_cur_start);
+                aud_cur_start += rest;
             } else {
-                aud_cur_start = aud_loop_start;
                 aud_pos = aud_loop_start;
+                aud_cur_start = aud_loop_start;
                 adpcm_reset();
-                aud_read(aud_pos, rest, aud_file_buf, aud_fd);
-                LOG("AUD", "LOOP read from 0x%08X len 0x%08X\n", aud_pos, rest);
+                aud_read(aud_cur_start, rest, aud_file_buf, aud_fd);
+                LOG("AUD", "LOOP read from 0x%08X len 0x%08X\n", aud_cur_start, rest);
                 adpcm_decode(aud_file_buf, &aud_pcm[b][len * 7 / 8], rest);
-                aud_pos += rest;
+                aud_cur_start += rest;
                 aud_set_buf_state(b, 1);
             }
         } else {
