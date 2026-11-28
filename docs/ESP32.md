@@ -34,7 +34,7 @@ production FlippyDrive is expected to match this.
 | `esp_ode` | 0.2.2 | 0x60000 | 0xe8800 | 8.00 / 8 |
 
 The flash offsets are the `img->address` the installer passes to `flash_esp32`
-(`bootloader/app_c.c`); it writes the bytes to ESP32 flash unchanged over esp-serial-flasher.
+(`bootloader/app.c`); it writes the bytes to ESP32 flash unchanged over esp-serial-flasher.
 
 ## They are ESP32 hardware flash encryption
 
@@ -106,7 +106,7 @@ are the reference: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/s
      acknowledgement first. **Verified on hardware:** this build took the readout above —
      send `0x12`, read the `0x06` ack, then run `esptool`/`espefuse` with `--before no-reset`.
    - **C build:** build with `-DFD_ESP_EXTRACT=ON` and send `0x11` on the USB-CDC control
-     channel; `clean_bridge` (`bootloader/app_a.c`) does the same setup and bridges byte for
+     channel; `clean_bridge` (`bootloader/app.c`) does the same setup and bridges byte for
      byte. This build runs the decompiled C for every function, including the 8 that are not
      byte-identical (README, Decompilation status), so it is less safe. Adding `0x11` to the
      original by patching instead needs a RAM trampoline (`main` runs from RAM and a `bl` cannot

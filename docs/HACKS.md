@@ -18,12 +18,12 @@ Placeholders and guesses that a byte-identical build currently depends on.
   branch the network path are unverified.
 - `ram_c.c` (`bypass_program`) and `ram_f.c` (`di_program`, `di_dir_program`) hold PIO
   programs as raw instruction words from the image, not `.pio` source.
-- `bootloader/esp_port.c` declares `expander_set(uint8_t, bool)`; `app_a.c` defines it with
+- `bootloader/esp_port.c` declares `expander_set(uint8_t, bool)`; `app.c` defines it with
   `uint pin`. The calls match only with the narrow prototype. `esp_flash_finish` sends SYNC,
   not FLASH_END, as the original does. The bootloader built from this tree is not tested.
   `loader_port_change_baudrate` is not located in the image (0 of 5 windows anywhere); the
   original may inline it or implement it differently.
-- `bootloader/app_c.c` holds `di_program` as raw words from the image (0x20018eb8).
+- `bootloader/app.c` holds `di_program` as raw words from the image (0x20018eb8).
 - Near matches written by the batch pass: `ext.c` `req_submit` (7/30), `ram_a.c`
   `di_worker` (148/179, two spill slots swapped) and `di_stream_file` (89/118), `ram_b.c`
   `flush_task` (16/24, `ram_g.c`), `qspi_send` (47/204);
@@ -86,3 +86,5 @@ Placeholders and guesses that a byte-identical build currently depends on.
 - newlib `free`/`realloc` wrappers (18 bytes per image) are still copied: the original's `free`
   calls a `_free_r` at a different address from the one `__sfvwrite_r` calls (main-ode
   0x10090ff0 vs 0x10092900).
+- Bootloader TU split (`boot.c` .. `di.c`): `install_update` can sit with `bootloader_fs_init`
+  (chosen) or with `make_dirs`; `tools/tucheck.py` reports the same order and codegen for both.

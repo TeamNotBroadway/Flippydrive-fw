@@ -11,6 +11,7 @@ import json, pathlib, re, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import regroup
+from dp_setup import drop_attrs
 
 src, part = pathlib.Path(sys.argv[1]), json.loads(pathlib.Path(sys.argv[2]).read_text())
 outs = [pathlib.Path(p) for p in sys.argv[3:]]
@@ -31,7 +32,10 @@ def data_def(t):
     b = strip_comments(t)
     if not b.endswith(";") or re.match(r"(extern|typedef|static)\b", b):
         return None
-    head = re.split(r"=", b, maxsplit=1)[0].rstrip(";").strip()
+    head = drop_attrs(re.split(r"=", b, maxsplit=1)[0].rstrip(";")).strip()
+    fp = re.fullmatch(r"[^()]*\(\s*\*\s*(\w+)\s*(\[[^\]]*\])*\s*\)\s*\([^()]*\)", head, re.S)
+    if fp:
+        return "extern " + head + ";\n", [fp.group(1)]  # pointer to function, or array of them
     if "(" in head or not re.search(r"\w", head):
         return None
     if re.match(r"(struct|union|enum)\s+\w+\s*\{?$", head) or head.endswith("}"):

@@ -16,5 +16,5 @@ been rebuilt and compared, so "source" means "identified", not "matched".
 | `esp_bootldr.bin`, `esp_parttab.bin`, `esp_ode.bin` | 0.2.0, 0.2.1, 0.2.2 | ESP32 bootloader, partition table and application; ESP32 hardware flash encryption (`docs/ESP32.md`) | key in device eFuse / private pipeline | opaque — see `docs/ESP32.md` |
 
 The bootloader passes the ESP32 entries to the ESP32 unchanged: `flash_esp32`
-(`bootloader/app_c.c`) reads 0x200-byte blocks from the package and writes them with
+(`bootloader/app.c`) reads 0x200-byte blocks from the package and writes them with
 `esp_flash_write`, with no transformation on the RP2040 side.

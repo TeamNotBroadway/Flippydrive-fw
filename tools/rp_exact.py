@@ -285,6 +285,7 @@ class Placer:
         self.known = {}      # key -> value (section addresses, absolute symbols, fixed words)
         self.setby = {}
         self.placed = {}     # (path, idx) -> addr
+        self.kept = set()    # (path, idx) the C link kept; tried first by byte search
         self.tried = {}      # (path, idx) -> reason it was not placed, or None
         self.occupied = []   # sorted (start, end) of placed ranges
 
@@ -381,16 +382,23 @@ class Placer:
                 progress = True
             if progress:
                 continue
-            # Nothing pending: look for the rest by unique byte search.
-            for o in self.objs:
-                for idx in range(len(o.secs)):
-                    k = ("sec", o.path, idx)
-                    if k in self.known or not placeable(o, idx):
-                        continue
-                    a = self.search(o, idx)
-                    if a is not None and self.free(a, o.secs[idx]["size"]):
-                        self.seed(k, a, "byte search")
-                        progress = True
+            # Nothing pending: look for the rest by unique byte search, first among the sections
+            # the C link kept. Two sections can differ only in relocated bytes (stdio_puts_raw and
+            # __wrap_puts); the kept one is the one the original links.
+            for only_kept in (True, False):
+                for o in self.objs:
+                    for idx in range(len(o.secs)):
+                        k = ("sec", o.path, idx)
+                        if k in self.known or not placeable(o, idx):
+                            continue
+                        if only_kept and (o.path, idx) not in self.kept:
+                            continue
+                        a = self.search(o, idx)
+                        if a is not None and self.free(a, o.secs[idx]["size"]):
+                            self.seed(k, a, "byte search")
+                            progress = True
+                if progress:
+                    break
             if not progress:
                 return
 
@@ -399,22 +407,7 @@ def neighbour_seed(pl, objs, mapfile, builddir, reach=0x40):
     """Place sections too small for a byte search and not referenced from placed code (preinit
     stubs, constructors) next to a placed neighbour: at that neighbour's address plus their
     distance in the C build's own link, if that distance is at most REACH."""
-    key = {}
-    for o in objs:
-        key[o.label if "(" in o.label else o.path] = o
-    order = []
-    sec_re = re.compile(r"^ (\.\S+)\s*\n?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S+)$", re.M)
-    for m in sec_re.finditer(pathlib.Path(mapfile).read_text()):
-        name, addr, size, src = m.group(1), int(m.group(2), 16), int(m.group(3), 16), m.group(4)
-        if not addr or not size:
-            continue
-        a = re.match(r"(.+\.a)\((.+)\)$", src)
-        o = key.get(f"{pathlib.Path(a.group(1)).name}({a.group(2)})" if a
-                    else str((builddir / src).resolve()) if not src.startswith("/") else src)
-        idx = next((i for i, s in enumerate(o.secs) if s["name"] == name), None) if o else None
-        if idx is not None:
-            order.append((addr, size, o, idx))
-    order.sort(key=lambda t: t[0])
+    order = c_link_order(objs, mapfile, builddir)
     while True:
         progress = False
         for i, (f, size, o, idx) in enumerate(order):
@@ -439,6 +432,27 @@ def neighbour_seed(pl, objs, mapfile, builddir, reach=0x40):
                     pl.tried.pop((o.path, idx), None)
         if not progress:
             return
+
+
+def c_link_order(objs, mapfile, builddir):
+    """(address, size, object, section index) of every section the C link kept, by address."""
+    key = {}
+    for o in objs:
+        key[o.label if "(" in o.label else o.path] = o
+    order = []
+    sec_re = re.compile(r"^ (\.\S+)\s*\n?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S+)$", re.M)
+    for m in sec_re.finditer(pathlib.Path(mapfile).read_text()):
+        name, addr, size, src = m.group(1), int(m.group(2), 16), int(m.group(3), 16), m.group(4)
+        if not addr or not size:
+            continue
+        a = re.match(r"(.+\.a)\((.+)\)$", src)
+        o = key.get(f"{pathlib.Path(a.group(1)).name}({a.group(2)})" if a
+                    else str((builddir / src).resolve()) if not src.startswith("/") else src)
+        idx = next((i for i, s in enumerate(o.secs) if s["name"] == name), None) if o else None
+        if idx is not None:
+            order.append((addr, size, o, idx))
+    order.sort(key=lambda t: t[0])
+    return order
 
 
 # --- output ---------------------------------------------------------------------------------------
@@ -602,6 +616,8 @@ def main():
     objs = link_inputs(builddir / f"flippydrive-{name}.elf.map", builddir, out)
 
     pl = Placer(img, objs)
+    pl.kept = {(o.path, idx) for _, _, o, idx in
+               c_link_order(objs, builddir / f"flippydrive-{name}.elf.map", builddir)}
     # src.tsv addresses are fixed up front, whether or not the function matches, so a call to
     # the wrong function shows up as a conflict instead of moving the callee.
     src = {}

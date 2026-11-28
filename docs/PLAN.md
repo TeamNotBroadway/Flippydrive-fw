@@ -348,7 +348,16 @@ per-section linker script. Findings so far (`tools/layout.py`, `tools/secorder.p
   GCC orders a TU's functions by a caller-DFS over its call graph (address-taken functions
   first), so the order inside a TU constrains where TU boundaries fall: in `di.c`, cmd_ipc and
   the constructors are separate TUs (otherwise config_ini_handler and the handlers move), and
-  di_worker is not in di_gpio_irq's TU. The RAM order of di_stream_file/di_gpio_irq/di_dma_irq
-  is not reproduced yet.
-- The bootloader's app_a/app_b/app_c interleave and form one TU; their `.time_critical`
-  functions sit in the original's `.text`, so they were plain functions there.
+  di_worker is not in di_gpio_irq's TU. 
+- main-ode `di.c` is six TUs (`diskio.c`, `bypass.c`, `di.c`, `cmd.c`, `ipc.c`, `di_init.c`),
+  the partition `tools/tusim.py` matches.
+- Bootloader application TUs in link order: `main.c` (image header), `boot.c`, `launch.c`,
+  `fs.c`, `update.c`, `expander.c`, `di.c`, `app_d.c`. Functions in the original's `.text` are
+  plain functions (no `__not_in_flash_func`). `expander_set` is alone in its TU: in a TU with
+  its callers GCC inlines or clones it.
+- Link order of SDK hardware libraries differs per image: main-ode pio, dma, i2c; bootloader
+  dma, pio, i2c.
+- Both images: `tools/layout.py` reports no out-of-order objects or sections. Remaining
+  differences in the plain build are the non-matching functions and data placement.
+- Tools: `tools/splittu.py` writes a partition out as files (one owner per global),
+  `tools/tucheck.py` checks a partition for order and per-function codegen.
