@@ -1,4 +1,4 @@
-add_executable(flippydrive-bootloader main.c app_a.c app_b.c app_c.c app_d.c esp_port.c flash_blob.S)
+add_executable(flippydrive-bootloader main.c app_a.c app_b.c app_c.c app_d.c esp_port.c flash_blob.S ${CMAKE_SOURCE_DIR}/common/sysclk.c)
 # The GameCube disc, built by gamecube/disc.
 set(GC_DISC "$ENV{HOME}/fd-build/gc-disc/disc.iso" CACHE FILEPATH "GameCube disc image")
 set_source_files_properties(flash_blob.S PROPERTIES OBJECT_DEPENDS "${GC_DISC}")

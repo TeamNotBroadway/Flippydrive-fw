@@ -81,3 +81,8 @@ Placeholders and guesses that a byte-identical build currently depends on.
   followed by a 0.5 that no application code loads (unexplained; possibly from a function
   `--gc-sections` dropped). Every draw_text variant tried that reorders the pool changes its
   code.
+- `common/sysclk.c`: the last constructor in both images stores `clock_get_hz(clk_sys)` to a
+  global nothing reads. Its name, and which library or file it came from, are guesses.
+- newlib `free`/`realloc` wrappers (18 bytes per image) are still copied: the original's `free`
+  calls a `_free_r` at a different address from the one `__sfvwrite_r` calls (main-ode
+  0x10090ff0 vs 0x10092900).

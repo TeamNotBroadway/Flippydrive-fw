@@ -39,6 +39,7 @@ extern bool disc_valid(int v);
 extern int di_dispatch(uint32_t a, uint32_t b, uint32_t c);
 extern void di_setup(void);
 void di_dma_irq(void);
+void dma_irq0(void);
 void di_gpio_irq(uint gpio, uint32_t events);
 
 // DMA the next len bytes of di_file to the DI state machine, 512 at a time; zeros past EOF.
@@ -162,7 +163,7 @@ void __not_in_flash_func(di_worker)(void)
     flash_safe_execute_core_init();
     LOG("DI", "Starting up PIO DI\n");
     sem_init(&di_sem, 0, 1);
-    irq_set_exclusive_handler(DMA_IRQ_0, di_dma_irq);
+    irq_set_exclusive_handler(DMA_IRQ_0, dma_irq0);
     irq_set_enabled(DMA_IRQ_0, true);
     gpio_set_irq_callback(di_gpio_irq);
     irq_set_enabled(IO_IRQ_BANK0, true);

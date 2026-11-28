@@ -395,6 +395,52 @@ class Placer:
                 return
 
 
+def neighbour_seed(pl, objs, mapfile, builddir, reach=0x40):
+    """Place sections too small for a byte search and not referenced from placed code (preinit
+    stubs, constructors) next to a placed neighbour: at that neighbour's address plus their
+    distance in the C build's own link, if that distance is at most REACH."""
+    key = {}
+    for o in objs:
+        key[o.label if "(" in o.label else o.path] = o
+    order = []
+    sec_re = re.compile(r"^ (\.\S+)\s*\n?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S+)$", re.M)
+    for m in sec_re.finditer(pathlib.Path(mapfile).read_text()):
+        name, addr, size, src = m.group(1), int(m.group(2), 16), int(m.group(3), 16), m.group(4)
+        if not addr or not size:
+            continue
+        a = re.match(r"(.+\.a)\((.+)\)$", src)
+        o = key.get(f"{pathlib.Path(a.group(1)).name}({a.group(2)})" if a
+                    else str((builddir / src).resolve()) if not src.startswith("/") else src)
+        idx = next((i for i, s in enumerate(o.secs) if s["name"] == name), None) if o else None
+        if idx is not None:
+            order.append((addr, size, o, idx))
+    order.sort(key=lambda t: t[0])
+    while True:
+        progress = False
+        for i, (f, size, o, idx) in enumerate(order):
+            k = ("sec", o.path, idx)
+            if (o.path, idx) in pl.placed or k in pl.known or not placeable(o, idx):
+                continue
+            for j in (i - 1, i + 1):
+                if not 0 <= j < len(order):
+                    continue
+                fn, _, on, idn = order[j]
+                e = pl.placed.get((on.path, idn))
+                if e is None or abs(f - fn) > reach:
+                    continue
+                g = e + f - fn
+                if pl.free(g, size):
+                    pl.seed(k, g, "C-build neighbour")
+                    pl.run()
+                    if (o.path, idx) in pl.placed:
+                        progress = True
+                        break
+                    del pl.known[k]
+                    pl.tried.pop((o.path, idx), None)
+        if not progress:
+            return
+
+
 # --- output ---------------------------------------------------------------------------------------
 
 def merged_strings(objs):
@@ -573,6 +619,7 @@ def main():
                 pl.seed(("sec", o.path, sym["shndx"]), src[sym["name"]], "src.tsv")
                 cands.append((sym["name"], src[sym["name"]], o.path, sym["shndx"]))
     pl.run()
+    neighbour_seed(pl, objs, builddir / f"flippydrive-{name}.elf.map", builddir)
 
     # The linked copies: unplaced sections only lend an address (NOLOAD), so their relocations
     # are dropped; words the linker made take the original's value.

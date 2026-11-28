@@ -39,6 +39,7 @@
 0x200000c0	disk_write
 0x20000464	di_stream_file
 0x200005e4	di_gpio_irq
+0x20000a38	di_dma_irq
 0x20000c78	bypass_enter
 0x2000125c	cmd_seek
 0x20001354	cmd_read
@@ -55,3 +56,4 @@
 0x200047dc	id_bitmap_test
 0x20004810	flush_task
 0x20004884	di_stream_net
+0x20005048	dma_irq0

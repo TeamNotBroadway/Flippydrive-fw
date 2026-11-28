@@ -30,8 +30,8 @@ uint32_t aud_next_len;
 volatile int aud_playing;
 volatile int aud_loop;
 uint ai_sm;
-int aud_dma_a;
-int aud_dma_b;
+int aud_dma_a = -1;  // .data in the original (0x20006758)
+int aud_dma_b = -1;
 critical_section_t aud_cs;
 
 // Fill every free PCM buffer, starting at aud_next_buf.

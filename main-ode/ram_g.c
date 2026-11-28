@@ -243,3 +243,40 @@ direct:;
     LOG("FILE", "Transfer complete - Imm\n");
     return 0;
 }
+
+extern int di_dma_chan, aud_dma_a, aud_dma_b;
+void aud_dma_irq(uint32_t status);
+void di_dma_irq(void);
+
+// DMA_IRQ_0 handler (registered by di_worker): acknowledges every pending channel, then hands
+// the audio and DI channels to their handlers. Name ours.
+void __not_in_flash_func(dma_irq0)(void)
+{
+    uint32_t ints = dma_hw->ints0;
+    dma_hw->ints0 = ints;
+    int a = aud_dma_a, d = di_dma_chan, b = aud_dma_b;
+    if (a != -1 && (ints & (1u << a))) {
+        if (d != -1 && (ints & (1u << d)))
+            goto both;
+        aud_dma_irq(ints);
+        return;
+    }
+    if (b != -1) {
+        uint32_t bm = ints & (1u << b);
+        if (d != -1 && (ints & (1u << d))) {
+            if (bm)
+                goto both;
+            goto di;
+        }
+        if (bm)
+            aud_dma_irq(ints);
+        return;
+    }
+    if (d != -1 && (ints & (1u << d)))
+        goto di;
+    return;
+both:
+    aud_dma_irq(ints);
+di:
+    di_dma_irq();
+}

@@ -1,4 +1,4 @@
-add_executable(flippydrive-main-ode main.c di.c diskio.c ioexp.c log.c qspi.c audio.c adpcm.c ext.c ram_a.c ram_b.c ram_c.c ram_d.c ram_e.c ram_f.c flash_b.c ram_g.c ram_h.c pending.c)
+add_executable(flippydrive-main-ode main.c di.c diskio.c ioexp.c log.c qspi.c audio.c adpcm.c ext.c ram_a.c ram_b.c ram_c.c ram_d.c ram_e.c ram_f.c flash_b.c ram_g.c ram_h.c pending.c ${CMAKE_SOURCE_DIR}/common/sysclk.c)
 target_include_directories(flippydrive-main-ode PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_compile_definitions(flippydrive-main-ode PRIVATE FD_VERSION="${FD_VERSION}")
 target_link_libraries(flippydrive-main-ode pico_stdlib pico_multicore hardware_i2c hardware_pio

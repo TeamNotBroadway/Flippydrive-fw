@@ -31,10 +31,24 @@ from symmatch import segments
 TC = os.path.dirname(os.path.dirname(E.OBJDUMP))
 
 
+def drop_attrs(hdr):
+    """HDR without its __attribute__((...)) groups."""
+    while "__attribute__" in hdr:
+        a = hdr.index("__attribute__")
+        k, depth = hdr.index("(", a), 0
+        while True:
+            depth += {"(": 1, ")": -1}.get(hdr[k], 0)
+            k += 1
+            if depth == 0:
+                break
+        hdr = hdr[:a] + hdr[k:]
+    return hdr
+
+
 def strip_bodies(src, keep, keep_inline=True):
     """Drop bodies of functions other than KEEP, except inline ones if KEEP_INLINE."""
     out, i = [], 0
-    fn = re.compile(r"^[^\n#;{}]*?\b(\w+)\s*\([^;{}]*\)\s*(?:__attribute__\s*\(\(.*?\)\)\s*)*\{", re.M | re.S)
+    fn = re.compile(r"^[^\n#;{}]*?\b(\w+)\s*\([^;{}]*\)\s*(?:__attribute__\s*\(\([^;{}]*?\)\)\s*)*\{", re.M | re.S)
     while True:
         m = fn.search(src, i)
         if not m:
@@ -48,7 +62,9 @@ def strip_bodies(src, keep, keep_inline=True):
                 break
         head = src[m.start():m.end() - 1]
         out.append(src[i:m.start()])
-        if m.group(1) == keep or (keep_inline and "inline" in head):
+        # `struct __attribute__((packed)) {` matches as a function named __attribute__
+        name = re.search(r"(\w+)\s*\(", drop_attrs(head))
+        if name is None or name.group(1) == keep or (keep_inline and "inline" in head):
             out.append(src[m.start():j])
         else:
             out.append(head.rstrip() + ";")
@@ -122,7 +138,9 @@ def main():
     (out / "syms.ld").write_text("\n".join(lds) + "\n")
     (out / "link.ld").write_text(
         f"SECTIONS {{\n  .text 0x{addr:08x} : {{ *(.text.target) *(*.{func}) }}\n"
-        f"  .other : {{ *(.text*) *(.time_critical*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) }}\n"
+        f"  .other : {{ *(.text*) *(.time_critical*) }}\n"  # data apart, so objdump -d skips it
+        f"  .rodata : {{ *(.rodata*) }}\n  .data : {{ *(.data*) }}\n"
+        f"  .bss (NOLOAD) : {{ *(.bss*) *(COMMON) }}\n"
         f"  /DISCARD/ : {{ *(.ARM.*) *(.comment) }}\n}}\nINCLUDE {out}/syms.ld\n")
     gcc, ld = f"{TC}/bin/arm-none-eabi-gcc", f"{TC}/bin/arm-none-eabi-ld"
     env = f"export LD_LIBRARY_PATH={TC}/hostlib"
@@ -134,7 +152,9 @@ def main():
     (out / "compile.sh").write_text(
         f"#!/bin/bash\n{env}\nset -e\n"
         f"{gcc} -I{out} -I{src.parent} {flags} -c \"$1\" -o \"$3.raw\"\n"
-        f"{ld} --unresolved-symbols=ignore-all -T {out}/link.ld -o \"$3\" \"$3.raw\"\n")
+        f"{ld} --unresolved-symbols=ignore-all -T {out}/link.ld -o \"$3\" \"$3.raw\"\n"
+        # only FUNC is compared: drop leftover helpers and data once addresses are resolved
+        f"{TC}/bin/arm-none-eabi-objcopy -R .other -R .rodata -R .data -R .bss \"$3\"\n")
     (out / "objdump.sh").write_text(f"#!/bin/bash\n{env}\nexec {E.OBJDUMP} -M force-thumb \"$@\"\n")
     for f in ("mk_target.sh", "compile.sh", "objdump.sh"):
         os.chmod(out / f, 0o755)
@@ -146,7 +166,7 @@ def main():
     # placement, statement expressions), so the compiler gets the real preprocessed source
     # verbatim (PERM_IGNORE) and the parser a declarations-only copy (PERM_PRETEND).
     full = strip_bodies(pre.stdout, func)
-    m = re.search(r"^[^\n;{}]*\b%s\s*\(" % re.escape(func), full, re.M)
+    m = re.search(r"^[^\n;{}]*\b%s\s*\([^;{}]*\)[^;{}]*\{" % re.escape(func), full, re.M)  # the definition
     fstart = m.start()
     depth, j = 0, full.index("{", fstart)
     while True:
@@ -158,19 +178,10 @@ def main():
     proto = target_fn[:target_fn.index("{")].rstrip() + ";"
     # attributes on the definition (noinline, section) do not change its code when compiled on
     # its own, and the permuter's printer moves them to where GCC rejects them
-    hdr = target_fn[:target_fn.index("{")]
-    while "__attribute__" in hdr:
-        a = hdr.index("__attribute__")
-        k, depth = hdr.index("(", a), 0
-        while True:
-            depth += {"(": 1, ")": -1}.get(hdr[k], 0)
-            k += 1
-            if depth == 0:
-                break
-        hdr = hdr[:a] + hdr[k:]
-    target_fn = hdr + target_fn[target_fn.index("{"):]
+    target_fn = drop_attrs(target_fn[:target_fn.index("{")]) + target_fn[target_fn.index("{"):]
     (out / "prelude.h").write_text(full[:fstart] + full[j:])  # no prototype: the permuter may retype
     decls = strip_bodies(full[:fstart] + proto + full[j:], "\0", keep_inline=False)
+    decls = re.sub(r"^\s*_Static_assert\b.*?;\s*$", "", decls, flags=re.M)  # pycparser rejects
     (out / "base.c").write_text(f'PERM_IGNORE(\n#include "prelude.h"\n)\nPERM_PRETEND(\n{decls}\n)\n'
                                 f"{target_fn}\n")
     (out / "settings.toml").write_text(
