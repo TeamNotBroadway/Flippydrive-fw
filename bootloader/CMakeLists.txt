@@ -1,4 +1,8 @@
-add_executable(flippydrive-bootloader main.c app_a.c app_b.c app_c.c app_d.c esp_port.c flash_blob.S ${CMAKE_SOURCE_DIR}/common/sysclk.c)
+add_executable(flippydrive-bootloader main.c app_a.c app_b.c app_c.c app_d.c flash_blob.S)
+# The esp-serial-flasher port layer: its object follows sysclk.c's, ahead of the library's own.
+add_library(fd_esp_port INTERFACE)
+target_sources(fd_esp_port INTERFACE ${CMAKE_CURRENT_LIST_DIR}/esp_port.c)
+target_link_libraries(fd_esp_port INTERFACE esp_serial_flasher)
 # The GameCube disc, built by gamecube/disc.
 set(GC_DISC "$ENV{HOME}/fd-build/gc-disc/disc.iso" CACHE FILEPATH "GameCube disc image")
 set_source_files_properties(flash_blob.S PROPERTIES OBJECT_DEPENDS "${GC_DISC}")
@@ -11,7 +15,7 @@ option(FD_ESP_EXTRACT "Add the ESP32 clean-bridge diagnostic command" OFF)
 if(FD_ESP_EXTRACT)
     target_compile_definitions(flippydrive-bootloader PRIVATE FD_ESP_EXTRACT)
 endif()
-target_link_libraries(flippydrive-bootloader pico_stdlib pico_multicore hardware_i2c hardware_pio hardware_dma hardware_flash fatfs esp_serial_flasher)
+target_link_libraries(flippydrive-bootloader pico_stdlib pico_multicore hardware_i2c hardware_pio hardware_dma hardware_flash fd_sysclk fd_esp_port esp_serial_flasher fatfs)
 pico_set_binary_type(flippydrive-bootloader copy_to_ram)
 pico_set_linker_script(flippydrive-bootloader ${CMAKE_CURRENT_SOURCE_DIR}/memmap_bootloader.ld)
 pico_set_program_name(flippydrive-bootloader flippydrive-bootloader)

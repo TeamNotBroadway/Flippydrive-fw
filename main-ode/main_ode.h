@@ -13,7 +13,6 @@ void set_cmd_handler(int cmd, int (*handler)(void));
 void bus_release(void);
 void di_error(uint32_t status);
 void di_receive(uint32_t len, uint32_t offset);
-void di_init_handlers(void);
 
 // diskio.c
 int mount_fat(void);
@@ -50,9 +49,11 @@ int qspi_send(const void *src, uint32_t len, uint32_t cont);
 void esp_dma_read(void *dst, uint32_t len, uint32_t *done, int async);
 extern volatile int aud_enabled;
 
-#include "pico/runtime.h"
-// DI command handlers. Each TU registers its own through the preinit array (REGISTER_CMD);
-// GCC emits the entries last-defined first, so a TU declares them in reverse.
+// DI command handlers. Each TU registers its own from a constructor (REGISTER_CMD), in table
+// order. The priority puts them in the sorted .init_array, after newlib's register_fini and
+// ahead of crtbegin's frame_dummy, as in the original; its value is not recoverable (any
+// 1..65535 links the same).
+#define FD_CTOR_PRIORITY 101
 extern int bypass_enter(void);
 extern int cmd_motor_stop(void);
 extern int cmd_inquire(void);
@@ -64,5 +65,9 @@ extern int cmd_audio_stream(uint32_t a, uint32_t b, uint32_t c);
 extern int cmd_audio_status(uint32_t a, uint32_t b, uint32_t c);
 extern int cmd_audio_config(uint32_t a, uint32_t b, uint32_t c);
 
-#define REGISTER_CMD(cmd, fn)                                              static void register_##fn(void)                                        {                                                                          set_cmd_handler(cmd, (int (*)(void))fn);                           }                                                                      PICO_RUNTIME_INIT_FUNC_RUNTIME(register_##fn, "99999")
+#define REGISTER_CMD(cmd, fn)                                                       \
+    static void __attribute__((constructor(FD_CTOR_PRIORITY))) register_##fn(void) \
+    {                                                                               \
+        set_cmd_handler(cmd, (int (*)(void))fn);                                    \
+    }
 

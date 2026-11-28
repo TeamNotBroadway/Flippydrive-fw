@@ -330,3 +330,25 @@ Throughout: the exact builds take every byte not covered by a matching function 
 original, so each image stays identical; progress is the share of bytes coming from C
 (`tools/check_all.sh` prints it). `tools/compare.py` (and `tools/funcdiff.py` per function)
 list the first mismatch.
+
+## Stock link order (decided)
+
+The plain CMake build with the SDK's linker scripts must produce each image; no generated
+per-section linker script. Findings so far (`tools/layout.py`, `tools/secorder.py`,
+`tools/tusim.py`, `tools/regroup.py`):
+
+- pico-sdk, TinyUSB, FatFs and libc objects already link in the original's order.
+- `common/sysclk.c` and (bootloader) `esp_port.c` are INTERFACE sources after `hardware_i2c`;
+  the bootloader links `esp_serial_flasher` before `fatfs`.
+- The DI command registrations are `constructor(N)` functions (sorted `.init_array`, between
+  newlib's `register_fini` and crtbegin's `frame_dummy`), in source position; N is not
+  recoverable.
+- main-ode application TUs in link order: `main.c` (bus_*, main, set_cmd_handler,
+  di_dispatch), `di.c`, `log.c`, `qspi.c`, `audio.c`, `adpcm.c`, `ioexp.c`, `ext.c`.
+  GCC orders a TU's functions by a caller-DFS over its call graph (address-taken functions
+  first), so the order inside a TU constrains where TU boundaries fall: in `di.c`, cmd_ipc and
+  the constructors are separate TUs (otherwise config_ini_handler and the handlers move), and
+  di_worker is not in di_gpio_irq's TU. The RAM order of di_stream_file/di_gpio_irq/di_dma_irq
+  is not reproduced yet.
+- The bootloader's app_a/app_b/app_c interleave and form one TU; their `.time_critical`
+  functions sit in the original's `.text`, so they were plain functions there.

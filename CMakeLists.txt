@@ -9,6 +9,11 @@ set(FD_VERSION 0.4.1)
 # program assert against a 16 MB flash, and stdio_put_string takes no stdout mutex.
 add_compile_definitions(PICO_FLASH_SIZE_BYTES=0x1000000 PICO_STDOUT_MUTEX=0)
 
+# Linked after hardware_i2c in both images: its object follows i2c.c's in the original.
+add_library(fd_sysclk INTERFACE)
+target_sources(fd_sysclk INTERFACE ${CMAKE_CURRENT_LIST_DIR}/common/sysclk.c)
+target_link_libraries(fd_sysclk INTERFACE hardware_clocks)
+
 add_subdirectory(third_party/fatfs)
 add_subdirectory(third_party/esp-serial-flasher)
 add_subdirectory(bootloader)
