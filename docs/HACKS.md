@@ -88,3 +88,6 @@ Placeholders and guesses that a byte-identical build currently depends on.
   0x10090ff0 vs 0x10092900).
 - Bootloader TU split (`boot.c` .. `di.c`): `install_update` can sit with `bootloader_fs_init`
   (chosen) or with `make_dirs`; `tools/tucheck.py` reports the same order and codegen for both.
+- `flash_rp2040` (`bootloader/update.c`): the loop test is `(progress != end) & 0xFFFFFFFFu`,
+  a no-op mask found by decomp-permuter; without it GCC rotates the loop differently. The
+  vendor's source form that gives this layout is unknown.

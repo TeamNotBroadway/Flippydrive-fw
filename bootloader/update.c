@@ -433,7 +433,7 @@ __attribute__((noinline)) int flash_rp2040(FIL *f, uint32_t off, uint32_t addr, 
         flash_range_program(flash_off, xfer_buf, 0x200);
         progress += 1000;
         flash_off += 0x200;
-    } while (progress != end);
+    } while ((progress != end) & 0xFFFFFFFFu);
     return 0;
 fail:
     printf("Unable to read update file during 2040 programming %d\n", (int)ret);
