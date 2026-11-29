@@ -119,9 +119,9 @@ Functions that are not byte-identical (the exact build copies their bytes from t
 
 `update.fpkg` 1.4.6 is an `FPK1` container of ten entries (0x2d5200 bytes total; format in
 `tools/fpkg.py`). Each row below is one entry: its offset in the package, payload length,
-header load address, header version, and how it is reproduced. Only the two RP2040 images are
-rebuilt by this project; everything else is relayed from the original package by
-`tools/fpkg.py --pack`.
+header load address, header version, and how it is reproduced. This project rebuilds the two
+RP2040 images. Two third-party DOLs rebuild byte-identical from their public source with
+scripts here. Everything else is relayed from the original package by `tools/fpkg.py --pack`.
 
 | # | Entry | fpkg offset | Length | Load | Ver | Reproduced |
 |---|---|---|---|---|---|---|
@@ -132,8 +132,8 @@ rebuilt by this project; everything else is relayed from the original package by
 | 4 | `stub.bin` | 0x068200 | 0x008dc | — | 0.0.0 | original bytes — Swiss `STUBHAXX` stub (third-party) |
 | 5 | `backup.dol` | 0x068e00 | 0x56340 | — | 0.0.0 | original bytes — FlippyDrive disc-backup tool, no public source |
 | 6 | `remote.dol` | 0x0bf400 | 0x42660 | 0x80003100 | 0.0.0 | original bytes — FlippyDrive remote-access tool, no public source |
-| 7 | `cubeboot.dol` | 0x101e00 | 0x36cb0 | — | 0.0.0 | original bytes — OffBroadway/cubeboot beta-rc15 (not rebuilt) |
-| 8 | `swiss-gc.dol` | 0x138e00 | 0xb36e0 | — | 0.0.0 | original bytes — swiss-gc @40a65cb3 (not rebuilt) |
+| 7 | `cubeboot.dol` | 0x101e00 | 0x36cb0 | — | 0.0.0 | **byte-identical from source**: OffBroadway/cubeboot beta-rc15 (`tools/build_cubeboot.sh`) |
+| 8 | `swiss-gc.dol` | 0x138e00 | 0xb36e0 | — | 0.0.0 | **byte-identical from source**: OffBroadway/swiss-gc @40a65cb3 (`tools/build_swiss.sh`) |
 | 9 | `esp_ode.bin` | 0x1ec800 | 0xe8800 | 0x00060000 | 0.2.2 | original bytes — encrypted ESP32 application, no source |
 
 ESP32 entries (2, 3, 9) carry ESP32 flash offsets as their load address; the DOLs (4–8) hold
@@ -165,8 +165,8 @@ function from the original images.
 `python -I tools/fpkg.py original/update.fpkg original/extracted` unpacks every entry and
 checks its MD5. `python -I tools/gcdisc.py original/extracted/flippydrive-bootloader.bin
 original/extracted/gc` extracts the GameCube disc and the payload's textures. `--pack` writes a
-new `update.fpkg` (see Build): the eight non-RP2040 entries are copied from the original
-unchanged — none is reproduced from source.
+new `update.fpkg` (see Build). Entries not given on the command line are copied from the
+original unchanged.
 
 ## Build
 
@@ -214,5 +214,16 @@ python -I tools/fpkg.py --pack original/update.fpkg build/update.fpkg build/flip
 With the exact images the result is identical to the original `update.fpkg`
 (SHA-256 867a7fd8…1af0b1b). A package holding C-build images unpacks with valid MD5s, but
 whether the updater accepts entries whose size differs from the original's is untested.
+
+The two third-party DOLs build from their upstream source. Each script fetches the source and the
+pinned libraries, builds in WSL and compares the output with `original/extracted/`. The vendor
+steps each one reproduces are listed in its header and in `docs/THIRD_PARTY.md`:
+
+```
+wsl.exe -d Ubuntu --cd F:lippydrive-fw -- bash tools/build_cubeboot.sh
+wsl.exe -d Ubuntu --cd F:lippydrive-fw -- bash tools/build_swiss.sh
+```
+
+Output: `~/ext/cubeboot/entry/entry.dol` and `~/ext/swiss-gc/cube/packer/swiss.dol`.
 
 See `docs/PLAN.md` for the toolchain evidence and the approach.
