@@ -5,8 +5,10 @@ through unmodified (run under WSL or Windows Python).
     python3 tools/patch_bootloader.py OUTDIR
 
 Writes OUTDIR/flippydrive-bootloader.bin and OUTDIR/update.fpkg (the original package with
-that entry replaced; its header MD5 updated by tools/fpkg.py). Every byte not listed in PATCHES
-is the original's, so this needs no decompiled C; the run checks that only those bytes differ.
+that entry replaced; its header MD5 updated by tools/fpkg.py). If original/recovery.uf2 (stock
+1.4.6) is present, also OUTDIR/recovery.uf2 with the bootloader and the embedded update.fpkg
+replaced (tools/recovery.py). Every byte not listed in PATCHES is the original's, so this needs
+no decompiled C; the run checks that only those bytes differ.
 
 The stock bridge (USB-CDC command 0x12, usb_uart_bridge at 0x200000e4) already puts the ESP32
 into ROM download mode and bridges USB<->UART, but sends '\r' before every byte equal to
@@ -22,6 +24,7 @@ from symmatch import segments  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORIG = ROOT / "original/extracted/flippydrive-bootloader.bin"
 PKG = ROOT / "original/update.fpkg"
+UF2 = ROOT / "original/recovery.uf2"  # stock 1.4.6, optional
 
 # (RAM address, original bytes, new bytes, what it does). RAM code is copied from flash at
 # boot; the flash copy is found by searching for the surrounding original bytes.
@@ -58,6 +61,11 @@ def main():
     subprocess.run([sys.executable, str(ROOT / "tools/fpkg.py"), "--pack", str(PKG), str(out / "update.fpkg"),
                     str(bin_out)], check=True)
     print(f"{len(diff)} bytes differ from the original; wrote {bin_out} and {out / 'update.fpkg'}")
+    if UF2.exists():
+        subprocess.run([sys.executable, str(ROOT / "tools/recovery.py"), "pack", str(UF2), str(out / "recovery.uf2"),
+                        "--bootloader", str(bin_out), "--fpkg", str(out / "update.fpkg")], check=True)
+    else:
+        print(f"no {UF2}: recovery.uf2 not written")
 
 
 if __name__ == "__main__":

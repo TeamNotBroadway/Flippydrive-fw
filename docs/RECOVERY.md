@@ -58,8 +58,12 @@ package: the parts this project does not build (FAT, manifest, DOLs) come from i
 ## Flashing a modified bootloader
 
 `pack` with a different `--bootloader` yields a flashable recovery image for that firmware while
-keeping the FAT and DOLs intact. This is the vehicle for the `-DFD_ESP_EXTRACT` clean-bridge build
-(see [ESP32.md](ESP32.md)): build that bootloader, pack it into a recovery image, flash over
-BOOTSEL. Note the embedded `update.fpkg` in the FAT still carries the stock bootloader, so send the
-extraction command before the firmware applies any pending update, or substitute a matching
-`--fpkg` built from the modified images too.
+keeping the FAT and DOLs intact; regions not given are relayed from the stock image. Pass a
+matching `--fpkg` too, or the `update.fpkg` embedded in the FAT still carries the stock bootloader
+and a later update from it restores that.
+
+For the clean-bridge patch (see [ESP32.md](ESP32.md)), `tools/patch_bootloader.py OUTDIR` does this
+itself when the stock `recovery.uf2` is at `original/recovery.uf2`, writing `OUTDIR/recovery.uf2`.
+It differs from stock in 20 bytes: the 2-byte patch at flash `0x10025cd0`, the same 2 bytes inside
+the embedded `update.fpkg` (`0x1032f0d0`), and that entry's MD5 (`0x10309268`-`0x10309277`). For
+the `-DFD_ESP_EXTRACT` C build, pack its bootloader by hand as above.
