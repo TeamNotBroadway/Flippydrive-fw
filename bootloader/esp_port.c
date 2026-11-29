@@ -21,25 +21,25 @@ typedef struct {
     uint32_t boot_pin;
 } esp_port_config_t;
 
-static uart_inst_t *s_uart;
-static uint32_t s_tx_pin, s_rx_pin, s_boot_pin, s_reset_pin;
+static uart_inst_t *target_uart;
+static uint32_t pin_tx, pin_rx, m_strap_pin, m_reset_pin;
 static absolute_time_t s_time_end;
 
 void loader_port_enter_bootloader(void)
 {
-    expander_set(s_boot_pin, false);
-    expander_set(s_reset_pin, false);
+    expander_set(m_strap_pin, false);
+    expander_set(m_reset_pin, false);
     busy_wait_ms(5);
-    expander_set(s_reset_pin, true);
+    expander_set(m_reset_pin, true);
     busy_wait_ms(2);
-    expander_set(s_boot_pin, true);
+    expander_set(m_strap_pin, true);
 }
 
 void loader_port_reset_target(void)
 {
-    expander_set(s_reset_pin, false);
+    expander_set(m_reset_pin, false);
     busy_wait_ms(5);
-    expander_set(s_reset_pin, true);
+    expander_set(m_reset_pin, true);
 }
 
 void loader_port_delay_ms(uint32_t ms)
@@ -49,35 +49,35 @@ void loader_port_delay_ms(uint32_t ms)
 
 esp_loader_error_t loader_port_serial_write(const uint8_t *data, uint16_t size, uint32_t timeout)
 {
-    uart_write_blocking(s_uart, data, size);
-    uart_tx_wait_blocking(s_uart);
+    uart_write_blocking(target_uart, data, size);
+    uart_tx_wait_blocking(target_uart);
     return ESP_LOADER_SUCCESS;
 }
 
 esp_loader_error_t loader_port_serial_read(uint8_t *data, uint16_t size, uint32_t timeout)
 {
     memset(data, 0, size);
-    if (!uart_is_readable_within_us(s_uart, timeout * 1000))
+    if (!uart_is_readable_within_us(target_uart, timeout * 1000))
         return ESP_LOADER_ERROR_TIMEOUT;
-    uart_read_blocking(s_uart, data, size);
+    uart_read_blocking(target_uart, data, size);
     return ESP_LOADER_SUCCESS;
 }
 
 void esp_port_init(const esp_port_config_t *config)
 {
-    s_uart = config->uart;
-    s_tx_pin = config->tx_pin;
-    s_rx_pin = config->rx_pin;
-    s_boot_pin = config->boot_pin;
-    s_reset_pin = config->reset_pin;
-    expander_set(s_reset_pin, false);
-    expander_set(s_boot_pin, true);
+    target_uart = config->uart;
+    pin_tx = config->tx_pin;
+    pin_rx = config->rx_pin;
+    m_strap_pin = config->boot_pin;
+    m_reset_pin = config->reset_pin;
+    expander_set(m_reset_pin, false);
+    expander_set(m_strap_pin, true);
     busy_wait_ms(10);
-    expander_set(s_reset_pin, true);
+    expander_set(m_reset_pin, true);
     busy_wait_ms(10);
-    uart_init(s_uart, 115200);
-    gpio_set_function(s_tx_pin, GPIO_FUNC_UART);
-    gpio_set_function(s_rx_pin, GPIO_FUNC_UART);
+    uart_init(target_uart, 115200);
+    gpio_set_function(pin_tx, GPIO_FUNC_UART);
+    gpio_set_function(pin_rx, GPIO_FUNC_UART);
 }
 
 void loader_port_start_timer(uint32_t ms)

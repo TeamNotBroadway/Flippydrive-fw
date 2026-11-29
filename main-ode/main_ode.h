@@ -43,11 +43,11 @@ struct esp_rx_buf {
 };
 extern struct esp_rx_buf esp_rx;
 extern mutex_t link_mutex;
-extern mutex_t flash_mutex;
+extern mutex_t qspi_flash_mutex;
 void esp_drain(void);
 int qspi_send(const void *src, uint32_t len, uint32_t cont);
 void esp_dma_read(void *dst, uint32_t len, uint32_t *done, int async);
-extern volatile int aud_enabled;
+extern volatile int aud_running;
 
 // DI command handlers. Each TU registers its own from a constructor (REGISTER_CMD), in table
 // order. The priority puts them in the sorted .init_array, after newlib's register_fini and

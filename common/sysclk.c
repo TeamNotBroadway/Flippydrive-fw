@@ -3,9 +3,9 @@
 // are ours.
 #include "hardware/clocks.h"
 
-uint32_t sys_clk_hz;
+uint32_t SystemCoreClock;
 
 static void __attribute__((constructor)) sys_clk_hz_init(void)
 {
-    sys_clk_hz = clock_get_hz(clk_sys);
+    SystemCoreClock = clock_get_hz(clk_sys);
 }

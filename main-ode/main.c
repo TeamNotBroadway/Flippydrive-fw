@@ -38,10 +38,10 @@ IMAGE_HEADER("flippydrive-main-ode", FD_VERSION);
 
 #define CORE1_STACK_SIZE 0x2800
 
-queue_t log_queue;
-mutex_t flash_mutex;
+queue_t print_queue;
+mutex_t qspi_flash_mutex;
 mutex_t aud_mutex;
-volatile int aud_enabled;
+volatile int aud_running;
 
 int (*cmd_handlers[256])(void);
 
@@ -204,8 +204,8 @@ int main(void)
 
     multicore_lockout_victim_init();
     puts("Core 0: Init");
-    queue_init(&log_queue, 4, 10);
-    mutex_init(&flash_mutex);
+    queue_init(&print_queue, 4, 10);
+    mutex_init(&qspi_flash_mutex);
     mutex_init(&bus_mutex);
     qspi_init();
     mount_fat();
@@ -215,16 +215,16 @@ int main(void)
     puts("Core 0: Entering event loop...");
 
     for (;;) {
-        while (!queue_is_empty(&log_queue)) {
+        while (!queue_is_empty(&print_queue)) {
             char *msg;
-            if (queue_try_remove(&log_queue, &msg)) {
+            if (queue_try_remove(&print_queue, &msg)) {
                 fputs(msg, stdout);
                 log_free(msg);
                 continue; // no-op; GCC's continue predictor gives the original block layout
             }
         }
         flush_task();
-        if (aud_enabled) {
+        if (aud_running) {
             mutex_enter_blocking(&aud_mutex);
             audio_poll();
             mutex_exit(&aud_mutex);

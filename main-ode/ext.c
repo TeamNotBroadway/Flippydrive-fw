@@ -50,22 +50,22 @@ static char *find_chars(char *s, const char *chars) {
 }
 // RAM-resident functions of main-ode, second range: audio buffer state, ESP DMA transfers. Names are ours.
 
-extern volatile uint8_t aud_buf_state[9];
-extern critical_section_t aud_cs;
+extern volatile uint8_t buf_state[9];
+extern critical_section_t aud_section;
 
-extern mutex_t link_mutex, flash_mutex;
+extern mutex_t link_mutex, qspi_flash_mutex;
 struct esp_rx_buf esp_rx;
 __attribute__((section(".mutex_array"))) mutex_t link_mutex;
-extern uint qspi_out_sm, qspi_out_status_sm, qspi_in_sm;
-extern uint qspi_out_offset, qspi_out_status_offset, qspi_in_offset;
-extern uint32_t esp_dma_ch;
-extern volatile uint32_t esp_remaining;
+extern uint sm_qspi_out, sm_qspi_out_status, sm_qspi_in;
+extern uint sm_qspi_out_offset, sm_qspi_out_status_offset, sm_qspi_in_offset;
+extern uint32_t qspi_dma_ch;
+extern volatile uint32_t read_remaining;
 extern bool esp_booted;
 // RAM-resident DI read over the ESP link: direct transfer and the readahead cache. Names are ours.
 
-extern uint8_t root_dir_res;
-extern int mount_h1;
-extern volatile int aud_playing;
+extern uint8_t dir_res;
+extern int active_fs;
+extern volatile int aud_mode;
 extern void esp_dma_wait(void);
 
 // Byte after esp_rx.active: set while the first 0x8000 bytes of the ring belong to audio.
@@ -98,23 +98,23 @@ void di_dma_irq(void);
 #define AUD_BUF_WORDS 0xff8
 #define aud_pcm (*(uint32_t (*)[AUD_BUFS][AUD_BUF_WORDS])esp_rx.data)
 
-extern volatile uint8_t aud_buf_state[AUD_BUFS];
-extern volatile int aud_next_buf;
-extern uint32_t aud_pos, aud_end, aud_cur_start, aud_cur_len, aud_loop_start, aud_last_len, aud_next_start, aud_next_len;
+extern volatile uint8_t buf_state[AUD_BUFS];
+extern volatile int dac_next;
+extern uint32_t aud_addr, aud_end, aud_cur_start, aud_play_len, aud_loop_start, aud_last_len, aud_next_start, aud_next_len;
 extern mutex_t aud_mutex;
-extern uint ai_offset;
-extern uint di_sm, di_offset;
+extern uint sm_ai_offset;
+extern uint sm_di, sm_di_offset;
 void audio_dma_start(int buf);
 void audio_dma_init(void);
 void di_ack_error(void);
-extern volatile int aud_playing, aud_loop;
-extern volatile int aud_enabled;
-extern uint ai_sm;
+extern volatile int aud_mode, aud_repeat;
+extern volatile int aud_running;
+extern uint sm_ai;
 extern int aud_dma_a, aud_dma_b;
 void audio_stop(void);
 
 // Per-index bit table; the flag byte disables lookups (bit 0 of the table is treated as set).
-extern uint8_t id_bitmap[];
+extern uint8_t fid_bitmap[];
 extern uint8_t ipc_cfg_dirty;
 
 
@@ -148,7 +148,7 @@ void __not_in_flash_func(flush_task)(void);
 int __not_in_flash_func(di_stream_net)(uint32_t addr, uint32_t len, uint sm, uint32_t fd);
 
 __attribute__((noinline, noclone)) void req_submit(void *req, uint32_t req_len, uint8_t *buf, uint32_t len) {
-    mutex_t *fm = &flash_mutex;
+    mutex_t *fm = &qspi_flash_mutex;
     mutex_enter_blocking(&link_mutex);
     mutex_enter_blocking(fm);
     if (__builtin_expect(!!(esp_rx.wr != esp_rx.rd), 1)) {
@@ -361,28 +361,28 @@ void __not_in_flash_func(aud_reset_bufs)(void)
 
 void __not_in_flash_func(aud_set_buf_state)(uint8_t buf, uint8_t state)
 {
-    critical_section_enter_blocking(&aud_cs);
-    aud_buf_state[buf] = state;
-    critical_section_exit(&aud_cs);
+    critical_section_enter_blocking(&aud_section);
+    buf_state[buf] = state;
+    critical_section_exit(&aud_section);
 }
 
 void __not_in_flash_func(id_bitmap_set)(uint32_t idx, int value)
 {
     uint32_t i = idx >> 3;
-    uint8_t v = id_bitmap[i];
+    uint8_t v = fid_bitmap[i];
     int bit = 1 << (idx & 7);
     if (value != 0)
         v |= bit;
     else
         v &= ~bit;
-    id_bitmap[i] = v;
+    fid_bitmap[i] = v;
 }
 
 bool __not_in_flash_func(id_bitmap_test)(uint8_t idx)
 {
     if (ipc_cfg_dirty != 0)
         return false;
-    int v = id_bitmap[idx >> 3];
+    int v = fid_bitmap[idx >> 3];
     unsigned bit = 1 << (idx & 7);
     if (idx == 0)
         return true;
@@ -392,7 +392,7 @@ bool __not_in_flash_func(id_bitmap_test)(uint8_t idx)
 void __not_in_flash_func(flush_task)(void)
 {
     mutex_enter_blocking(&link_mutex);
-    mutex_enter_blocking(&flash_mutex);
+    mutex_enter_blocking(&qspi_flash_mutex);
     if (esp_rx.active) {
         uint32_t rd = esp_rx.rd;
         uint32_t wr = esp_rx.wr;
@@ -405,7 +405,7 @@ void __not_in_flash_func(flush_task)(void)
             esp_rx.rd += done;
         }
     }
-    mutex_exit(&flash_mutex);
+    mutex_exit(&qspi_flash_mutex);
     mutex_exit(&link_mutex);
 }
 
@@ -417,7 +417,7 @@ int __not_in_flash_func(di_stream_net)(uint32_t addr, uint32_t len, uint sm, uin
     int mult;
     uint32_t done;
 
-    if (mount_h1 != fd || root_dir_res != 0 || aud_playing != 0 || aud_enabled != 0 ||
+    if (active_fs != fd || dir_res != 0 || aud_mode != 0 || aud_running != 0 ||
         net_imm_max() < len)
         goto direct;
 
@@ -439,21 +439,21 @@ int __not_in_flash_func(di_stream_net)(uint32_t addr, uint32_t len, uint sm, uin
     channel_config_set_dreq(&c, pio_get_dreq(pio0, sm, true));
     dma_channel_configure(ch, &c, &pio0->txf[sm], NULL, 0, false);
     mutex_enter_blocking(&link_mutex);
-    if (likely(aud_playing != 0 || aud_enabled != 0)) {
+    if (likely(aud_mode != 0 || aud_running != 0)) {
         if (unlikely(!esp_rx.split)) {
             LOG("FILE", "Splitting cache area\n");
             esp_rx.split = 1;
             goto refill;
         }
     }
-    if (esp_rx.split != 0 && aud_playing == 0 && aud_enabled == 0) {
+    if (esp_rx.split != 0 && aud_mode == 0 && aud_running == 0) {
         LOG("FILE", "Joining cache area\n");
         esp_rx.split = 0;
         goto refill;
     }
     if (likely(!(esp_rx.active && esp_rx.base <= addr && addr <= esp_rx.wr - 3))) {
 refill:
-        mutex_enter_blocking(&flash_mutex);
+        mutex_enter_blocking(&qspi_flash_mutex);
         esp_drain();
         uint32_t whole = 0 == esp_rx.split;
         int32_t max = whole * 0x8000 + 0x25000;
@@ -467,9 +467,9 @@ refill:
         esp_rx.rd = addr;
         esp_rx.active = 1;
         memset((uint8_t *)&r + 6, 0, 26);
-        r.magic = REQ_MAGIC; r.cmd = IPC_READ; r.arg = mount_h1; r.addr = addr; r.len = total;
+        r.magic = REQ_MAGIC; r.cmd = IPC_READ; r.arg = active_fs; r.addr = addr; r.len = total;
         qspi_send(&r, 32, total);
-        mutex_exit(&flash_mutex);
+        mutex_exit(&qspi_flash_mutex);
     }
     int32_t left = len;
 
@@ -482,7 +482,7 @@ refill:
             off = pos - esp_rx.base;
             if (likely(off < esp_rx.rd - esp_rx.base))
                 break;
-            mutex_enter_blocking(&flash_mutex);
+            mutex_enter_blocking(&qspi_flash_mutex);
             if (unlikely(esp_rx.active)) {
                 uint32_t rd = esp_rx.rd;
                 if (unlikely(rd != esp_rx.wr)) {
@@ -491,7 +491,7 @@ refill:
                     esp_rx.rd += done;
                 }
             }
-            mutex_exit(&flash_mutex);
+            mutex_exit(&qspi_flash_mutex);
             mutex_exit(&link_mutex);
         }
         uint32_t span = esp_rx.wr - pos;
@@ -505,7 +505,7 @@ refill:
                     mutex_enter_blocking(&link_mutex);
                     if (pos < esp_rx.rd)
                         break;
-                    mutex_enter_blocking(&flash_mutex);
+                    mutex_enter_blocking(&qspi_flash_mutex);
                     if (likely(esp_rx.active != 0)) {
                         uint32_t rd = esp_rx.rd;
                         if (unlikely(rd != esp_rx.wr)) {
@@ -514,7 +514,7 @@ refill:
                             esp_rx.rd += done;
                         }
                     }
-                    mutex_exit(&flash_mutex);
+                    mutex_exit(&qspi_flash_mutex);
                     mutex_exit(&link_mutex);
                 }
                 n = esp_rx.rd - pos;
@@ -534,7 +534,7 @@ refill:
         if (0 == left)
             break;
         mutex_enter_blocking(&link_mutex);
-        mutex_enter_blocking(&flash_mutex);
+        mutex_enter_blocking(&qspi_flash_mutex);
         esp_drain();
         uint32_t whole = 0 == esp_rx.split;
         unsigned total = mult * left;
@@ -548,9 +548,9 @@ refill:
         esp_rx.rd = pos;
         esp_rx.active = 1;
         memset((uint8_t *)&r + 6, 0, 26);
-        r.magic = REQ_MAGIC; r.cmd = IPC_READ; r.arg = mount_h1; r.addr = pos; r.len = total;
+        r.magic = REQ_MAGIC; r.cmd = IPC_READ; r.arg = active_fs; r.addr = pos; r.len = total;
         qspi_send(&r, 32, total);
-        mutex_exit(&flash_mutex);
+        mutex_exit(&qspi_flash_mutex);
         mutex_exit(&link_mutex);
     }
     dma_channel_cleanup(ch);
@@ -567,7 +567,7 @@ direct:;
     memset((uint8_t *)&r + 6, 0, 26);
     r.magic = REQ_MAGIC; r.cmd = IPC_READ; r.arg = fd; r.addr = addr; r.len = len;
     mutex_enter_blocking(&link_mutex);
-    mutex_enter_blocking(&flash_mutex);
+    mutex_enter_blocking(&qspi_flash_mutex);
     if (esp_rx.rd != esp_rx.wr) {
         esp_rx.wr = esp_rx.rd;
         esp_drain();
@@ -590,7 +590,7 @@ direct:;
             dma_channel_wait_for_finish_blocking((int)ch);
         } while (len);
     }
-    mutex_exit(&flash_mutex);
+    mutex_exit(&qspi_flash_mutex);
     dma_channel_cleanup(ch);
     dma_channel_unclaim(ch);
     LOG("FILE", "Transfer complete - Imm\n");

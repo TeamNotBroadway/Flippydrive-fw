@@ -8,7 +8,7 @@
 #define LOG_PREFIX_SIZE 14
 #define LOG_TEXT_SIZE 65
 
-extern queue_t log_queue;
+extern queue_t print_queue;
 void log_init(void);
 char *log_alloc(void);
 void log_free(char *msg);
@@ -17,13 +17,13 @@ void log_free(char *msg);
 #define LOG(tag, ...)                                                                   \
     do {                                                                                \
         if (get_core_num() == 1) {                                                      \
-            if (!queue_is_full(&log_queue)) {                                           \
+            if (!queue_is_full(&print_queue)) {                                           \
                 char *log_msg_ = log_alloc();                                           \
                 if (log_msg_ != NULL) {                                                 \
                     snprintf(log_msg_, LOG_PREFIX_SIZE, "Core 1: %s ", tag);            \
                     snprintf(log_msg_ + strlen("Core 1: ") + strlen(tag) + 1,           \
                              LOG_TEXT_SIZE, __VA_ARGS__);                               \
-                    queue_try_add(&log_queue, &log_msg_);                               \
+                    queue_try_add(&print_queue, &log_msg_);                               \
                 }                                                                       \
             }                                                                           \
         } else {                                                                        \

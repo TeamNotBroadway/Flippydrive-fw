@@ -5,15 +5,15 @@
 #define ADPCM_FRAME 32
 #define ADPCM_SAMPLES 28
 
-int32_t adpcm_hist_l[2];
-int32_t adpcm_hist_r[2];
+int32_t pcm_hist_l[2];
+int32_t pcm_hist_r[2];
 
 void adpcm_reset(void)
 {
-    adpcm_hist_l[0] = 0;
-    adpcm_hist_l[1] = 0;
-    adpcm_hist_r[0] = 0;
-    adpcm_hist_r[1] = 0;
+    pcm_hist_l[0] = 0;
+    pcm_hist_l[1] = 0;
+    pcm_hist_r[0] = 0;
+    pcm_hist_r[1] = 0;
 }
 
 static inline int16_t adpcm_sample(int bits, int scale, int filter, int32_t *hist)
@@ -51,8 +51,8 @@ void adpcm_decode_frame(const uint8_t *frame, int16_t *pcm)
     for (int i = 0; i < ADPCM_SAMPLES; i++) {
         uint8_t b = frame[4 + i];
         int lo = b & 0xf, hi = b >> 4;
-        pcm[i * 2] = adpcm_sample(lo, lscale, lfilter, adpcm_hist_l);
-        pcm[i * 2 + 1] = adpcm_sample(hi, rscale, rfilter, adpcm_hist_r);
+        pcm[i * 2] = adpcm_sample(lo, lscale, lfilter, pcm_hist_l);
+        pcm[i * 2 + 1] = adpcm_sample(hi, rscale, rfilter, pcm_hist_r);
     }
 }
 

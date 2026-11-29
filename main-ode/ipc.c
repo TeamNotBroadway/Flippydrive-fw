@@ -37,28 +37,28 @@
 #define DI_PIN_DIR 27
 
 extern uint32_t di_error_status;
-extern uint di_sm;
-extern uint di_offset;
-extern semaphore_t di_sem;
+extern uint sm_di;
+extern uint sm_di_offset;
+extern semaphore_t fd_sem;
 
 static inline void di_sm_stop(void)
 {
-    pio_sm_set_enabled(pio0, di_sm, false);
+    pio_sm_set_enabled(pio0, sm_di, false);
     gpio_put(DI_PIN_DSTRB, 1);
     gpio_set_dir(DI_PIN_DSTRB, GPIO_OUT);
     gpio_set_function(DI_PIN_DSTRB, GPIO_FUNC_SIO);
-    pio_sm_drain_tx_fifo(pio0, di_sm);
-    pio_sm_clear_fifos(pio0, di_sm);
-    pio_sm_restart(pio0, di_sm);
+    pio_sm_drain_tx_fifo(pio0, sm_di);
+    pio_sm_clear_fifos(pio0, sm_di);
+    pio_sm_restart(pio0, sm_di);
 }
 
 static inline void di_sm_start(void)
 {
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_set(pio_x, 8) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_set(pio_y, 2) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_jmp(di_offset) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_set(pio_x, 8) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_set(pio_y, 2) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_jmp(sm_di_offset) | pio_encode_sideset(1, 1));
     gpio_set_function(DI_PIN_DSTRB, GPIO_FUNC_PIO0);
-    pio_sm_set_enabled(pio0, di_sm, true);
+    pio_sm_set_enabled(pio0, sm_di, true);
 }
 
 extern uint8_t di_buffer[0x4000];
@@ -76,26 +76,26 @@ extern volatile bool bus_released;
 static FATFS fs;
 // inih handler for /config.ini. Names are ours.
 
-extern int ini_result;
-extern struct ipc_cfg_t ipc_cfg;
+extern int res_ini;
+extern struct ipc_cfg_t msg_cfg;
 // RAM-resident DI worker (core 1), DI command handlers and flash write, first part. Names are ours.
 
-extern uint di_sm;
-extern uint di_offset;
+extern uint sm_di;
+extern uint sm_di_offset;
 extern uint32_t di_error_status;
-extern semaphore_t di_sem;
-extern mutex_t flash_mutex;
+extern semaphore_t fd_sem;
+extern mutex_t qspi_flash_mutex;
 extern const struct pio_program ai_program;
-extern uint ai_sm;
-extern uint ai_offset;
-extern DIR root_dir;
+extern uint sm_ai;
+extern uint sm_ai_offset;
+extern DIR di_dir;
 extern FIL di_file;
 extern int di_dma_chan;
 extern uint8_t di_state;
-extern uint8_t root_dir_res;
-extern uint8_t root_dir_open;
-extern int mount_h2;
-extern int mount_h1;
+extern uint8_t dir_res;
+extern uint8_t dir_open;
+extern int di_fs;
+extern int active_fs;
 extern bool disc_valid(int v);
 extern int di_dispatch(uint32_t a, uint32_t b, uint32_t c);
 extern void di_setup(void);
@@ -105,8 +105,8 @@ void di_gpio_irq(uint gpio, uint32_t events);
 // RAM-resident DI GPIO IRQ handler and bypass-mode entry. Names are ours.
 #define DI_PIN_BRK 21
 #define DI_PIN_RESET 26
-extern uint di_dir_sm_lo;
-extern uint di_dir_sm_hi;
+extern uint sm_dir0;
+extern uint sm_dir1;
 extern uint8_t di_state;
 extern void bus_acquire(void);
 extern void audio_reset(void);
@@ -124,7 +124,7 @@ static inline pio_sm_config bypass_program_get_default_config(uint offset)
     return c;
 }
 // RAM-resident DI commands: SEEK (0xAB), READ (0xA8) and WKF (0xDF). Names are ours.
-extern uint8_t root_dir_res;
+extern uint8_t dir_res;
 extern uint8_t net_stream_active;
 extern bool disc_is_file(int v);
 extern bool id_bitmap_test(uint8_t idx);
@@ -135,7 +135,7 @@ extern int di_stream_net(uint32_t addr, uint32_t len, uint sm, uint32_t fd);
 #define DI_READ_ERROR DI_ERR_READ
 #define DI_BAD_FD DI_ERR_BAD_HANDLE
 extern uint8_t di_buffer[0x4000];
-extern uint8_t root_dir_open;
+extern uint8_t dir_open;
 extern void id_bitmap_set(uint32_t idx, int val);
 extern int ini_parse_string(const char *str, int (*handler)(void *, const char *, const char *, const char *),
                             void *user);
@@ -162,7 +162,7 @@ extern uint64_t di_file_size;
 
 #define PUT(v)                                  \
     do {                                        \
-        pio_sm_put_blocking(pio0, di_sm, (v));  \
+        pio_sm_put_blocking(pio0, sm_di, (v));  \
         (void)gpio_get_all();                   \
     } while (0)
 
@@ -179,20 +179,20 @@ static inline void send_words(const uint32_t *p, const uint32_t *end)
 // Raw instructions from the original's struct at 0x10093d10; not decoded to .pio source.
 static const uint16_t ai_instr[10] = {0x2a96, 0x2a16, 0x2096, 0x8080, 0xe05f, 0x2a96, 0x2018, 0x6001, 0x2a98, 0x0086};
 extern const struct pio_program ai_program;
-extern uint ai_offset;
-extern DIR root_dir;
+extern uint sm_ai_offset;
+extern DIR di_dir;
 extern FIL di_file;
-extern int mount_h2, mount_h1;
-extern uint32_t esp_dma_ch;
-extern volatile uint32_t esp_remaining;
+extern int di_fs, active_fs;
+extern uint32_t qspi_dma_ch;
+extern volatile uint32_t read_remaining;
 extern bool esp_booted;
 extern uint8_t net_stream_active;
 uint8_t ipc_cfg_dirty;
 uint8_t ipc_open_ro;
-extern int ini_result;
+extern int res_ini;
 uint64_t di_file_size;
-extern struct ipc_cfg_t ipc_cfg;
-extern uint8_t id_bitmap[32];
+extern struct ipc_cfg_t msg_cfg;
+extern uint8_t fid_bitmap[32];
 // RAM-resident audio DMA IRQ handler, AUDIO_SRC_CONFIG command, bitmap helpers and DI PIO setup. Names are ours.
 
 #define AUD_BUFS 9
@@ -200,21 +200,21 @@ extern uint8_t id_bitmap[32];
 #define AUD_BUF_WORDS 0xff8
 #define aud_pcm (*(uint32_t (*)[AUD_BUFS][AUD_BUF_WORDS])esp_rx.data)
 
-extern volatile uint8_t aud_buf_state[AUD_BUFS];
-extern volatile int aud_next_buf;
-extern uint32_t aud_pos, aud_end, aud_cur_start, aud_cur_len, aud_loop_start, aud_last_len, aud_next_start, aud_next_len;
+extern volatile uint8_t buf_state[AUD_BUFS];
+extern volatile int dac_next;
+extern uint32_t aud_addr, aud_end, aud_cur_start, aud_play_len, aud_loop_start, aud_last_len, aud_next_start, aud_next_len;
 extern mutex_t aud_mutex;
-extern uint di_sm, di_offset;
+extern uint sm_di, sm_di_offset;
 void audio_dma_start(int buf);
 void audio_dma_init(void);
 void di_ack_error(void);
-extern volatile int aud_playing, aud_loop;
-extern volatile int aud_enabled;
+extern volatile int aud_mode, aud_repeat;
+extern volatile int aud_running;
 extern int aud_dma_a, aud_dma_b;
 void audio_stop(void);
 
 // Per-index bit table; the flag byte disables lookups (bit 0 of the table is treated as set).
-extern uint8_t id_bitmap[];
+extern uint8_t fid_bitmap[];
 
 // Three-instruction program on two state machines that drive the data pins' direction
 // (sideset pindirs on GPIO 0-3 and 4-7).
@@ -228,7 +228,7 @@ static const uint16_t di_instructions[] = {
 };
 static const struct pio_program di_program = {di_instructions, 22, -1};
 
-extern uint di_dir_sm_lo, di_dir_sm_hi;
+extern uint sm_dir0, sm_dir1;
 
 static inline pio_sm_config di_dir_program_get_default_config(uint offset);
 static inline pio_sm_config di_program_get_default_config(uint offset);
@@ -305,7 +305,7 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
             LOG("DI", "CLOSE %d\n", arg);
         } else {
             net_stream_active = 0;
-            root_dir_res = f_close(&di_file);
+            dir_res = f_close(&di_file);
             LOG("DI", "CLOSE FLASH %d\n", arg);
         }
         PUT(0);
@@ -325,7 +325,7 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
             id_bitmap_set(s->handle, !((s->flags >> 2) & 1));
             LOG("DI", "IPC STATUS 0x%08X fd %d flags 0x%02X\n", st[0], s->handle, s->flags);
         } else {
-            st[0] = root_dir_res;
+            st[0] = dir_res;
             *(uint64_t *)&st[1] = di_file_size;
             s->handle = FD_HANDLE_FLASH;
             if (di_file.flag & FA_WRITE)
@@ -336,19 +336,19 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
         return 0;
     }
     case IPC_MOUNT: {
-        if (__builtin_expect(!!(mount_h1 != arg), 0))
+        if (__builtin_expect(!!(active_fs != arg), 0))
             req_clear_busy();
-        mount_h1 = arg;
-        mount_h2 = IPC_MOUNT_HANDLE2(a);
-        LOG("DI", "IPC SET DEFAULT FD: %u 2ND DISC: %u\n", arg, mount_h2);
+        active_fs = arg;
+        di_fs = IPC_MOUNT_HANDLE2(a);
+        LOG("DI", "IPC SET DEFAULT FD: %u 2ND DISC: %u\n", arg, di_fs);
         PUT(0);
         return 0;
     }
     case IPC_RELOAD_CONFIG: {
         struct fd_path_req req;
-        ipc_cfg.flags = 0;
+        msg_cfg.flags = 0;
         ipc_cfg_dirty = 0;
-        ini_result = 0;
+        res_ini = 0;
         ipc_open_ro = 1;
         memset(&req, 0, sizeof req);
         memcpy(req.path.name, "/config.ini", 12);
@@ -370,11 +370,11 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
                 int ret = ini_parse_string((const char *)esp_rx.data, config_ini_handler, 0);
                 if (__builtin_expect(!!(ret < 0), 1))
                     LOG("DI", "Unable to parse config.ini, ret %d\n", ret);
-                if (ipc_cfg.server[0]) {
-                    ipc_cfg.flags |= IPC_CFG_SERVER_SET;
+                if (msg_cfg.server[0]) {
+                    msg_cfg.flags |= IPC_CFG_SERVER_SET;
                     ipc_cfg_dirty = 1;
                 }
-                req_config_set(&ipc_cfg);
+                req_config_set(&msg_cfg);
                 LOG("DI", "config.ini loaded\n");
             } else {
                 LOG("DI", "config.ini too large %u\n", size);
@@ -383,8 +383,8 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
         }
         uint8_t *buf = (uint8_t *)&req;
         memset(buf + 4, 0, 28);
-        *(uint32_t *)buf = __builtin_bswap32(ini_result);
-        LOG("DI", "IPC RELOAD CONFIG, %u\n", ini_result);
+        *(uint32_t *)buf = __builtin_bswap32(res_ini);
+        LOG("DI", "IPC RELOAD CONFIG, %u\n", res_ini);
         send_words((uint32_t *)buf, (uint32_t *)(buf + 32));
         return 0;
     }
@@ -415,21 +415,21 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
         }
         net_stream_active = 0;
         struct fd_filestat *r = &reply;
-        if (__builtin_expect(!!(!root_dir_open), 1)) {
+        if (__builtin_expect(!!(!dir_open), 1)) {
             LOG("DI", "READDIR NOT OPEN\n");
-            root_dir_res = f_opendir(&root_dir, "/");
-            if (root_dir_res != 0) {
+            dir_res = f_opendir(&di_dir, "/");
+            if (dir_res != 0) {
                 LOG("DI", "Unable to open root directory, terminating\n");
                 return 0;
             }
-            root_dir_open = 1;
+            dir_open = 1;
         }
-        FRESULT fr = f_readdir(&root_dir, &fno);
-        root_dir_res = fr;
+        FRESULT fr = f_readdir(&di_dir, &fno);
+        dir_res = fr;
         if (fr != 0 || fno.fname[0] == 0) {
             r->result = fr;
-            f_closedir(&root_dir);
-            root_dir_open = 0;
+            f_closedir(&di_dir);
+            dir_open = 0;
             if (fno.fname[0] != 0)
                 return 0;
         }
@@ -455,23 +455,23 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
         LOG("DI", "OPEN FLASH (%s) %s\n", type ? "DIR" : "FILE", name);
         if (type == 0) {
             BYTE mode = (flags & FD_OPEN_WRITE) ? (FA_READ | FA_WRITE | FA_OPEN_ALWAYS) : FA_READ;
-            root_dir_res = f_open(&di_file, name, mode);
-            if (root_dir_res != 0) {
-                LOG("DI", "OPEN FAILED %d\n", root_dir_res);
+            dir_res = f_open(&di_file, name, mode);
+            if (dir_res != 0) {
+                LOG("DI", "OPEN FAILED %d\n", dir_res);
                 return 0;
             }
             di_file_size = di_file.obj.objsize;
         } else if (type == 1) {
-            if (root_dir_open) {
-                f_closedir(&root_dir);
-                root_dir_open = 0;
+            if (dir_open) {
+                f_closedir(&di_dir);
+                dir_open = 0;
             }
-            root_dir_res = f_opendir(&root_dir, name);
-            if (root_dir_res != 0) {
+            dir_res = f_opendir(&di_dir, name);
+            if (dir_res != 0) {
                 LOG("DI", "OPENDIR FAILED\n");
                 return 0;
             }
-            root_dir_open = 1;
+            dir_open = 1;
         } else {
             LOG("DI", "OPEN invalid type\n");
         }
@@ -484,7 +484,7 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
         memcpy(&path, di_buffer, sizeof path);
         path.name[255] = 0;
         LOG("DI", "UNLINK FLASH %s\n", path.name);
-        root_dir_res = f_unlink(path.name);
+        dir_res = f_unlink(path.name);
         return 0;
     }
     case IPC_RENAME: {
@@ -540,13 +540,13 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
             sleep_us(300);
         if (disc_is_file(arg)) {
             net_stream_active = 1;
-            if (di_stream_net(b, c, di_sm, arg) == 0)
+            if (di_stream_net(b, c, sm_di, arg) == 0)
                 return 0;
             LOG("DI", "READ ERROR\n");
         } else {
             net_stream_active = 0;
-            root_dir_res = f_lseek(&di_file, b);
-            if (root_dir_res == 0) {
+            dir_res = f_lseek(&di_file, b);
+            if (dir_res == 0) {
                 di_stream_file(c);
                 return 0;
             }
@@ -573,10 +573,10 @@ int __not_in_flash_func(cmd_ipc)(uint32_t a, uint32_t b, uint32_t c)
         }
         net_stream_active = 0;
         LOG("DI", "WRITE FLASH addr: 0x%08X DIlen: 0x%08X len: 0x%08X fd: %d\n", b, n, c, arg);
-        root_dir_res = f_lseek(&di_file, b);
-        if (__builtin_expect(!!(root_dir_res == 0), 1)) {
+        dir_res = f_lseek(&di_file, b);
+        if (__builtin_expect(!!(dir_res == 0), 1)) {
             UINT bw;
-            root_dir_res = f_write(&di_file, di_buffer + 32, c, &bw);
+            dir_res = f_write(&di_file, di_buffer + 32, c, &bw);
             return 0;
         }
         LOG("DI", "WRITE FLASH SEEK ERROR\n");

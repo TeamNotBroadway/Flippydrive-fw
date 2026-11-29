@@ -91,3 +91,16 @@ Placeholders and guesses that a byte-identical build currently depends on.
 - `flash_rp2040` (`bootloader/update.c`): the loop test is `(progress != end) & 0xFFFFFFFFu`,
   a no-op mask found by decomp-permuter; without it GCC rotates the loop differently. The
   vendor's source form that gives this layout is unknown.
+- `.bss` variable names: the SDK script sorts `.bss` by alignment, then section name
+  (`.bss.<variable>`), so the original's order constrains each name to an interval
+  (`tools/bssorder.py`). Renamed to fit, names otherwise guessed: `SystemCoreClock`, the
+  `sm_*`/`sm_*_offset` PIO state machines and program offsets, `sm_dir0`/`sm_dir1`,
+  `read_remaining`, `pin_rx`/`pin_tx`/`m_reset_pin`/`m_strap_pin`/`target_uart` (esp port),
+  `bus_pin_table`, `bus_xfer_buf`, `dir_bootloader`, `boot_esp_ready`, `boot_update_request`,
+  `restore_factory`, cdc_printf's `str`; main-ode `di_dir`, `pcm_hist_l/r`, `active_fs`,
+  `di_fs`, the `aud_*` set (`aud_addr`, `aud_mode`, `aud_play_len`, `aud_repeat`,
+  `aud_running`, `aud_section`), `buf_state`, `cs_log`, `dac_next`, `fd_sem`, `fid_bitmap`,
+  `msg_cfg`, `print_queue`, `qspi_dma_ch`, `qspi_flash_mutex`, `res_ini`, `ctrl_output`,
+  `dir_open`, `dir_res`. Still out of order by alignment, not name: bootloader
+  `dir_bootloader` (our `DIR` is 8-aligned, the original's 4), main-ode `di_buffer` (ours 4,
+  original 8) and `esp_rx` (sorts before the 8-aligned group in the original).

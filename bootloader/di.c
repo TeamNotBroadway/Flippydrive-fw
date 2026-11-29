@@ -48,11 +48,11 @@ void esp_dma_read(void *dst, uint32_t len, uint32_t *done, int async);
 extern struct fd_boot_status fd_status;
 extern struct dol_list_t dol_list;
 
-extern volatile uint8_t esp_ready;
+extern volatile uint8_t boot_esp_ready;
 extern volatile uint8_t boot_request;
-extern volatile uint8_t update_request;
+extern volatile uint8_t boot_update_request;
 extern volatile uint8_t force_update;
-extern volatile uint8_t factory_flag;
+extern volatile uint8_t restore_factory;
 
 struct net_req {
     uint32_t magic;
@@ -131,8 +131,8 @@ struct fim_header {
 #define CHIP_FILE 0xa8a66268
 
 static FATFS fs;
-static DIR bootloader_dir;
-static uint8_t xfer_buf[512];
+static DIR dir_bootloader;
+static uint8_t bus_xfer_buf[512];
 
 __attribute__((noinline)) FRESULT make_dirs(const char *path);
 __attribute__((noinline)) void hexdump(const uint8_t *buf, uint32_t len);
@@ -251,12 +251,12 @@ static inline void qspi_in_program_init(PIO pio, uint sm, uint offset, uint pin)
     pio_sm_init(pio, sm, offset, &c);
 }
 
-uint qspi_in_sm;
-uint qspi_in_offset;
-uint qspi_out_sm;
-uint qspi_out_offset;
-uint qspi_out_status_sm;
-uint qspi_out_status_offset;
+uint sm_qspi_in;
+uint sm_qspi_in_offset;
+uint sm_qspi_out;
+uint sm_qspi_out_offset;
+uint sm_qspi_out_status;
+uint sm_qspi_out_status_offset;
 
 void usb_uart_bridge(void);
 void bypass_pins_init(void);
@@ -336,18 +336,18 @@ void qspi_init(void)
 {
     busctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_W_BITS | BUSCTRL_BUS_PRIORITY_DMA_R_BITS;
 
-    qspi_out_offset = pio_add_program(pio1, &qspi_out_program);
-    qspi_out_status_offset = pio_add_program(pio1, &qspi_out_status_program);
-    qspi_in_offset = pio_add_program(pio1, &qspi_in_program);
-    qspi_out_sm = pio_claim_unused_sm(pio1, true);
-    qspi_out_status_sm = pio_claim_unused_sm(pio1, true);
-    qspi_in_sm = pio_claim_unused_sm(pio1, true);
+    sm_qspi_out_offset = pio_add_program(pio1, &qspi_out_program);
+    sm_qspi_out_status_offset = pio_add_program(pio1, &qspi_out_status_program);
+    sm_qspi_in_offset = pio_add_program(pio1, &qspi_in_program);
+    sm_qspi_out = pio_claim_unused_sm(pio1, true);
+    sm_qspi_out_status = pio_claim_unused_sm(pio1, true);
+    sm_qspi_in = pio_claim_unused_sm(pio1, true);
 
-    printf("qspi_in_program offset %d\n", qspi_in_offset);
-    printf("qspi_out_program offset %d\n", qspi_out_offset);
-    printf("qspi_out_status_program offset %d\n", qspi_out_status_offset);
+    printf("qspi_in_program offset %d\n", sm_qspi_in_offset);
+    printf("qspi_out_program offset %d\n", sm_qspi_out_offset);
+    printf("qspi_out_status_program offset %d\n", sm_qspi_out_status_offset);
 
-    qspi_out_program_init(pio1, qspi_out_sm, qspi_out_offset, 12);
-    qspi_out_status_program_init(pio1, qspi_out_status_sm, qspi_out_status_offset);
-    qspi_in_program_init(pio1, qspi_in_sm, qspi_in_offset, 12);
+    qspi_out_program_init(pio1, sm_qspi_out, sm_qspi_out_offset, 12);
+    qspi_out_status_program_init(pio1, sm_qspi_out_status, sm_qspi_out_status_offset);
+    qspi_in_program_init(pio1, sm_qspi_in, sm_qspi_in_offset, 12);
 }

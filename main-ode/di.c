@@ -37,28 +37,28 @@
 #define DI_PIN_DIR 27
 
 extern uint32_t di_error_status;
-extern uint di_sm;
-extern uint di_offset;
-extern semaphore_t di_sem;
+extern uint sm_di;
+extern uint sm_di_offset;
+extern semaphore_t fd_sem;
 
 static inline void di_sm_stop(void)
 {
-    pio_sm_set_enabled(pio0, di_sm, false);
+    pio_sm_set_enabled(pio0, sm_di, false);
     gpio_put(DI_PIN_DSTRB, 1);
     gpio_set_dir(DI_PIN_DSTRB, GPIO_OUT);
     gpio_set_function(DI_PIN_DSTRB, GPIO_FUNC_SIO);
-    pio_sm_drain_tx_fifo(pio0, di_sm);
-    pio_sm_clear_fifos(pio0, di_sm);
-    pio_sm_restart(pio0, di_sm);
+    pio_sm_drain_tx_fifo(pio0, sm_di);
+    pio_sm_clear_fifos(pio0, sm_di);
+    pio_sm_restart(pio0, sm_di);
 }
 
 static inline void di_sm_start(void)
 {
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_set(pio_x, 8) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_set(pio_y, 2) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_jmp(di_offset) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_set(pio_x, 8) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_set(pio_y, 2) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_jmp(sm_di_offset) | pio_encode_sideset(1, 1));
     gpio_set_function(DI_PIN_DSTRB, GPIO_FUNC_PIO0);
-    pio_sm_set_enabled(pio0, di_sm, true);
+    pio_sm_set_enabled(pio0, sm_di, true);
 }
 
 // Size not known; only its use as a DMA target at an offset is seen.
@@ -77,26 +77,26 @@ extern volatile bool bus_released;
 static FATFS fs;
 // inih handler for /config.ini. Names are ours.
 
-extern int ini_result;
-extern struct ipc_cfg_t ipc_cfg;
+extern int res_ini;
+extern struct ipc_cfg_t msg_cfg;
 // RAM-resident DI worker (core 1), DI command handlers and flash write, first part. Names are ours.
 
-extern uint di_sm;
-extern uint di_offset;
+extern uint sm_di;
+extern uint sm_di_offset;
 extern uint32_t di_error_status;
-extern semaphore_t di_sem;
-extern mutex_t flash_mutex;
+extern semaphore_t fd_sem;
+extern mutex_t qspi_flash_mutex;
 extern const struct pio_program ai_program;
-extern uint ai_sm;
-extern uint ai_offset;
-extern DIR root_dir;
+extern uint sm_ai;
+extern uint sm_ai_offset;
+extern DIR di_dir;
 extern FIL di_file;
 extern int di_dma_chan;
 extern uint8_t di_state;
-uint8_t root_dir_res;
-uint8_t root_dir_open;
-extern int mount_h2;
-extern int mount_h1;
+uint8_t dir_res;
+uint8_t dir_open;
+extern int di_fs;
+extern int active_fs;
 extern bool disc_valid(int v);
 extern int di_dispatch(uint32_t a, uint32_t b, uint32_t c);
 extern void di_setup(void);
@@ -106,8 +106,8 @@ void di_gpio_irq(uint gpio, uint32_t events);
 // RAM-resident DI GPIO IRQ handler and bypass-mode entry. Names are ours.
 #define DI_PIN_BRK 21
 #define DI_PIN_RESET 26
-extern uint di_dir_sm_lo;
-extern uint di_dir_sm_hi;
+extern uint sm_dir0;
+extern uint sm_dir1;
 extern uint8_t di_state;
 extern void bus_acquire(void);
 extern void audio_reset(void);
@@ -125,7 +125,7 @@ static inline pio_sm_config bypass_program_get_default_config(uint offset)
     return c;
 }
 // RAM-resident DI commands: SEEK (0xAB), READ (0xA8) and WKF (0xDF). Names are ours.
-extern uint8_t root_dir_res;
+extern uint8_t dir_res;
 extern uint8_t net_stream_active;
 extern bool disc_is_file(int v);
 extern bool id_bitmap_test(uint8_t idx);
@@ -136,7 +136,7 @@ extern int di_stream_net(uint32_t addr, uint32_t len, uint sm, uint32_t fd);
 #define DI_READ_ERROR DI_ERR_READ
 #define DI_BAD_FD DI_ERR_BAD_HANDLE
 extern uint8_t di_buffer[0x4000];
-extern uint8_t root_dir_open;
+extern uint8_t dir_open;
 extern void id_bitmap_set(uint32_t idx, int val);
 extern int ini_parse_string(const char *str, int (*handler)(void *, const char *, const char *, const char *),
                             void *user);
@@ -163,7 +163,7 @@ extern uint64_t di_file_size;
 
 #define PUT(v)                                  \
     do {                                        \
-        pio_sm_put_blocking(pio0, di_sm, (v));  \
+        pio_sm_put_blocking(pio0, sm_di, (v));  \
         (void)gpio_get_all();                   \
     } while (0)
 
@@ -180,20 +180,20 @@ static inline void send_words(const uint32_t *p, const uint32_t *end)
 // Raw instructions from the original's struct at 0x10093d10; not decoded to .pio source.
 static const uint16_t ai_instr[10] = {0x2a96, 0x2a16, 0x2096, 0x8080, 0xe05f, 0x2a96, 0x2018, 0x6001, 0x2a98, 0x0086};
 const struct pio_program ai_program = {.instructions = ai_instr, .length = 10, .origin = -1};
-uint ai_offset;
-DIR root_dir;
+uint sm_ai_offset;
+DIR di_dir;
 extern FIL di_file;
-extern int mount_h2, mount_h1;
-extern uint32_t esp_dma_ch;
-extern volatile uint32_t esp_remaining;
+extern int di_fs, active_fs;
+extern uint32_t qspi_dma_ch;
+extern volatile uint32_t read_remaining;
 extern bool esp_booted;
 extern uint8_t net_stream_active;
 extern uint8_t ipc_cfg_dirty;
 extern uint8_t ipc_open_ro;
-int ini_result;
+int res_ini;
 extern uint64_t di_file_size;
-struct ipc_cfg_t ipc_cfg;
-extern uint8_t id_bitmap[32];
+struct ipc_cfg_t msg_cfg;
+extern uint8_t fid_bitmap[32];
 // RAM-resident audio DMA IRQ handler, AUDIO_SRC_CONFIG command, bitmap helpers and DI PIO setup. Names are ours.
 
 #define AUD_BUFS 9
@@ -201,21 +201,21 @@ extern uint8_t id_bitmap[32];
 #define AUD_BUF_WORDS 0xff8
 #define aud_pcm (*(uint32_t (*)[AUD_BUFS][AUD_BUF_WORDS])esp_rx.data)
 
-extern volatile uint8_t aud_buf_state[AUD_BUFS];
-extern volatile int aud_next_buf;
-extern uint32_t aud_pos, aud_end, aud_cur_start, aud_cur_len, aud_loop_start, aud_last_len, aud_next_start, aud_next_len;
+extern volatile uint8_t buf_state[AUD_BUFS];
+extern volatile int dac_next;
+extern uint32_t aud_addr, aud_end, aud_cur_start, aud_play_len, aud_loop_start, aud_last_len, aud_next_start, aud_next_len;
 extern mutex_t aud_mutex;
-extern uint di_sm, di_offset;
+extern uint sm_di, sm_di_offset;
 void audio_dma_start(int buf);
 void audio_dma_init(void);
 void di_ack_error(void);
-extern volatile int aud_playing, aud_loop;
-extern volatile int aud_enabled;
+extern volatile int aud_mode, aud_repeat;
+extern volatile int aud_running;
 extern int aud_dma_a, aud_dma_b;
 void audio_stop(void);
 
 // Per-index bit table; the flag byte disables lookups (bit 0 of the table is treated as set).
-extern uint8_t id_bitmap[];
+extern uint8_t fid_bitmap[];
 
 // Three-instruction program on two state machines that drive the data pins' direction
 // (sideset pindirs on GPIO 0-3 and 4-7).
@@ -229,7 +229,7 @@ static const uint16_t di_instructions[] = {
 };
 static const struct pio_program di_program = {di_instructions, 22, -1};
 
-extern uint di_dir_sm_lo, di_dir_sm_hi;
+extern uint sm_dir0, sm_dir1;
 
 static inline pio_sm_config di_dir_program_get_default_config(uint offset);
 static inline pio_sm_config di_program_get_default_config(uint offset);
@@ -292,37 +292,37 @@ static inline pio_sm_config di_program_get_default_config(uint offset)
 }
 
 // Receive len bytes from the host into di_buffer + offset (DMA from the DI state machine
-// RX FIFO, byte-swapped); the DMA IRQ handler releases di_sem.
+// RX FIFO, byte-swapped); the DMA IRQ handler releases fd_sem.
 void di_receive(uint32_t len, uint32_t offset)
 {
     di_sm_stop();
-    sem_init(&di_sem, 0, 1);
+    sem_init(&fd_sem, 0, 1);
 
     di_dma_chan = dma_claim_unused_channel(true);
     dma_channel_config c = dma_channel_get_default_config(di_dma_chan);
     channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
     channel_config_set_read_increment(&c, false);
     channel_config_set_write_increment(&c, true);
-    channel_config_set_dreq(&c, pio_get_dreq(pio0, di_sm, false));
+    channel_config_set_dreq(&c, pio_get_dreq(pio0, sm_di, false));
     channel_config_set_bswap(&c, true);
     channel_config_set_high_priority(&c, true);
-    dma_channel_configure(di_dma_chan, &c, di_buffer + offset, &pio0->rxf[di_sm], len >> 2, false);
+    dma_channel_configure(di_dma_chan, &c, di_buffer + offset, &pio0->rxf[sm_di], len >> 2, false);
     dma_channel_set_irq0_enabled(di_dma_chan, true);
     irq_set_enabled(DMA_IRQ_0, true);
     dma_channel_start(di_dma_chan);
 
-    pio_sm_put_blocking(pio0, di_sm, len - 4);
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_pull(false, true) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_mov(pio_x, pio_osr) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_set(pio_y, 2) | pio_encode_sideset(1, 1));
-    pio_sm_exec_wait_blocking(pio0, di_sm, pio_encode_jmp(di_offset) | pio_encode_sideset(1, 1));
+    pio_sm_put_blocking(pio0, sm_di, len - 4);
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_pull(false, true) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_mov(pio_x, pio_osr) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_set(pio_y, 2) | pio_encode_sideset(1, 1));
+    pio_sm_exec_wait_blocking(pio0, sm_di, pio_encode_jmp(sm_di_offset) | pio_encode_sideset(1, 1));
     gpio_set_function(DI_PIN_DSTRB, GPIO_FUNC_PIO0);
-    pio_sm_set_enabled(pio0, di_sm, true);
+    pio_sm_set_enabled(pio0, sm_di, true);
 
-    sem_acquire_blocking(&di_sem);
+    sem_acquire_blocking(&fd_sem);
 
     di_sm_stop();
-    sem_init(&di_sem, 0, 1);
+    sem_init(&fd_sem, 0, 1);
     di_sm_start();
 }
 
@@ -330,22 +330,22 @@ int config_ini_handler(void *user, const char *section, const char *name, const 
 {
     if (strcasecmp(section, "network") == 0) {
         if (strcasecmp(name, "server") == 0)
-            strncpy(ipc_cfg.server, value, 39);
+            strncpy(msg_cfg.server, value, 39);
         if (strcasecmp(name, "ssid") == 0)
-            strncpy(ipc_cfg.ssid, value, 32);
+            strncpy(msg_cfg.ssid, value, 32);
         if (strcasecmp(name, "password") == 0)
-            strncpy(ipc_cfg.password, value, 63);
+            strncpy(msg_cfg.password, value, 63);
         if (strcasecmp(name, "is_default") == 0 && *value) {
-            ipc_cfg.flags &= ~IPC_CFG_IS_DEFAULT;
-            ipc_cfg.flags |= (*value == '1') << 7;
+            msg_cfg.flags &= ~IPC_CFG_IS_DEFAULT;
+            msg_cfg.flags |= (*value == '1') << 7;
         }
     } else if (strcasecmp(section, "flippydrive") == 0) {
         if (strcasecmp(name, "boot_mode") == 0) {
             int mode = 1;
             if (strcasecmp(value, "bypass") != 0)
                 mode = (strcasecmp(value, "enhanced_bypass") == 0) << 1;
-            ini_result = mode;
-            LOG("DI", "Config boot_mode set to %u\n", ini_result);
+            res_ini = mode;
+            LOG("DI", "Config boot_mode set to %u\n", res_ini);
         }
     } else {
         return 0;
@@ -356,30 +356,30 @@ int config_ini_handler(void *user, const char *section, const char *name, const 
 void di_setup(void)
 {
     uint dir_offset = pio_add_program(pio0, &di_dir_program);
-    di_dir_sm_lo = pio_claim_unused_sm(pio0, true);
-    di_dir_sm_hi = pio_claim_unused_sm(pio0, true);
-    di_offset = pio_add_program(pio0, &di_program);
-    di_sm = pio_claim_unused_sm(pio0, true);
+    sm_dir0 = pio_claim_unused_sm(pio0, true);
+    sm_dir1 = pio_claim_unused_sm(pio0, true);
+    sm_di_offset = pio_add_program(pio0, &di_program);
+    sm_di = pio_claim_unused_sm(pio0, true);
     LOG("DMA", "Configuring Audio DMA\n");
     aud_reset_bufs();
     audio_dma_init();
 
-    uint sm = di_dir_sm_lo;
+    uint sm = sm_dir0;
     pio_sm_config c = di_dir_program_get_default_config(dir_offset);
     pio_sm_set_consecutive_pindirs(pio0, sm, 0, 4, false);
     sm_config_set_sideset_pins(&c, 0);
     pio_sm_init(pio0, sm, dir_offset, &c);
     pio_sm_set_enabled(pio0, sm, true);
 
-    sm = di_dir_sm_hi;
+    sm = sm_dir1;
     c = di_dir_program_get_default_config(dir_offset);
     pio_sm_set_consecutive_pindirs(pio0, sm, 4, 4, false);
     sm_config_set_sideset_pins(&c, 4);
     pio_sm_init(pio0, sm, dir_offset, &c);
     pio_sm_set_enabled(pio0, sm, true);
 
-    sm = di_sm;
-    uint offset = di_offset;
+    sm = sm_di;
+    uint offset = sm_di_offset;
     c = di_program_get_default_config(offset);
     sm_config_set_out_pins(&c, 0, 8);
     pio_sm_set_consecutive_pindirs(pio0, sm, DI_PIN_DSTRB, 1, true);
@@ -407,7 +407,7 @@ void di_error(uint32_t status)
     LOG("DI", "ERROR in-band 0x%08X\n", status);
     gpio_set_irq_enabled(DI_PIN_DIR, GPIO_IRQ_EDGE_FALL, false);
     di_sm_stop();
-    sem_init(&di_sem, 0, 1);
+    sem_init(&fd_sem, 0, 1);
     ioexp_set_pin(2, false);
     gpio_set_irq_enabled(DI_PIN_DIR, GPIO_IRQ_EDGE_FALL, true);
     di_sm_start();
@@ -417,36 +417,36 @@ void __not_in_flash_func(di_worker)(void)
 {
     flash_safe_execute_core_init();
     LOG("DI", "Starting up PIO DI\n");
-    sem_init(&di_sem, 0, 1);
+    sem_init(&fd_sem, 0, 1);
     irq_set_exclusive_handler(DMA_IRQ_0, dma_irq0);
     irq_set_enabled(DMA_IRQ_0, true);
     gpio_set_irq_callback(di_gpio_irq);
     irq_set_enabled(IO_IRQ_BANK0, true);
     busctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_R_BITS | BUSCTRL_BUS_PRIORITY_DMA_W_BITS;
-    ai_offset = pio_add_program(pio1, &ai_program);
-    ai_sm = pio_claim_unused_sm(pio1, true);
-    LOG("DI", "ai_program offset %d\n", ai_offset);
+    sm_ai_offset = pio_add_program(pio1, &ai_program);
+    sm_ai = pio_claim_unused_sm(pio1, true);
+    LOG("DI", "ai_program offset %d\n", sm_ai_offset);
     di_setup();
     watchdog_hw->ctrl &= ~WATCHDOG_CTRL_ENABLE_BITS;
     ioexp_set_pin(6, false);
     LOG("DI", "Ready\n");
-    root_dir_res = f_opendir(&root_dir, "/");
-    if (root_dir_res != 0)
+    dir_res = f_opendir(&di_dir, "/");
+    if (dir_res != 0)
         LOG("DI", "Unable to open root directory\n");
     else
-        root_dir_open = 1;
+        dir_open = 1;
     for (;;) {
-        uint32_t a = pio_sm_get_blocking(pio0, di_sm);
+        uint32_t a = pio_sm_get_blocking(pio0, sm_di);
         uint32_t b, c;
-        while (pio_sm_is_rx_fifo_empty(pio0, di_sm))
+        while (pio_sm_is_rx_fifo_empty(pio0, sm_di))
             tight_loop_contents();
-        b = pio0->rxf[di_sm];
-        while (pio_sm_is_rx_fifo_empty(pio0, di_sm))
+        b = pio0->rxf[sm_di];
+        while (pio_sm_is_rx_fifo_empty(pio0, sm_di))
             tight_loop_contents();
-        c = pio0->rxf[di_sm];
+        c = pio0->rxf[sm_di];
         gpio_set_irq_enabled(27, GPIO_IRQ_EDGE_FALL, true);
         if (di_dispatch(a, b, c)) {
-            pio_sm_put_blocking(pio0, di_sm, 0);
+            pio_sm_put_blocking(pio0, sm_di, 0);
             LOG("DI", "!!!UNHANDLED CMD %02X!!!\n", a >> 24);
         }
     }

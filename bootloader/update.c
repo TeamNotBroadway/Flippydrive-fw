@@ -48,11 +48,11 @@ void esp_dma_read(void *dst, uint32_t len, uint32_t *done, int async);
 extern struct fd_boot_status fd_status;
 extern struct dol_list_t dol_list;
 
-extern volatile uint8_t esp_ready;
+extern volatile uint8_t boot_esp_ready;
 extern volatile uint8_t boot_request;
-extern volatile uint8_t update_request;
+extern volatile uint8_t boot_update_request;
 extern volatile uint8_t force_update;
-extern volatile uint8_t factory_flag;
+extern volatile uint8_t restore_factory;
 
 struct net_req {
     uint32_t magic;
@@ -133,8 +133,8 @@ struct fim_header {
 #define CHIP_FILE 0xa8a66268
 
 static FATFS fs;
-static DIR bootloader_dir;
-static uint8_t xfer_buf[512];
+static DIR dir_bootloader;
+static uint8_t bus_xfer_buf[512];
 
 __attribute__((noinline)) FRESULT make_dirs(const char *path);
 __attribute__((noinline)) void hexdump(const uint8_t *buf, uint32_t len);
@@ -253,12 +253,12 @@ static inline void qspi_in_program_init(PIO pio, uint sm, uint offset, uint pin)
     pio_sm_init(pio, sm, offset, &c);
 }
 
-extern uint qspi_in_sm;
-extern uint qspi_in_offset;
-extern uint qspi_out_sm;
-extern uint qspi_out_offset;
-extern uint qspi_out_status_sm;
-extern uint qspi_out_status_offset;
+extern uint sm_qspi_in;
+extern uint sm_qspi_in_offset;
+extern uint sm_qspi_out;
+extern uint sm_qspi_out_offset;
+extern uint sm_qspi_out_status;
+extern uint sm_qspi_out_status_offset;
 
 void usb_uart_bridge(void);
 void bypass_pins_init(void);
@@ -377,7 +377,7 @@ __attribute__((noinline)) int flash_esp32(FIL *f, uint32_t off, uint32_t addr, u
     uint progress = 0;
     do {
         UINT br;
-        { __typeof__(f_read(f, xfer_buf, 0x200, &br)) t144 = f_read(f, xfer_buf, 0x200, &br); res = t144; }
+        { __typeof__(f_read(f, bus_xfer_buf, 0x200, &br)) t144 = f_read(f, bus_xfer_buf, 0x200, &br); res = t144; }
         if (likely(unlikely(res))) {
             cdc_printf("Read ESP32 ERROR %d\n", (uint32_t)res);
             return res;
@@ -385,7 +385,7 @@ __attribute__((noinline)) int flash_esp32(FIL *f, uint32_t off, uint32_t addr, u
         if (0 == br)
             break;
         { __typeof__(__builtin_bswap16(progress / blocks)) t553 = __builtin_bswap16(progress / blocks); fd_status.progress = t553; }
-        { __typeof__(esp_flash_write(addr, xfer_buf, 0x200)) t924 = esp_flash_write(addr, xfer_buf, 0x200); res = t924; }
+        { __typeof__(esp_flash_write(addr, bus_xfer_buf, 0x200)) t924 = esp_flash_write(addr, bus_xfer_buf, 0x200); res = t924; }
         if (__builtin_expect(!!(likely(unlikely(res))), 0)) {
             cdc_printf("Write ESP32 ERROR\n");
             return res;
@@ -422,7 +422,7 @@ __attribute__((noinline)) int flash_rp2040(FIL *f, uint32_t off, uint32_t addr, 
     uint32_t end = 1000 * blocks;
     do {
         UINT br;
-        ret = f_read(f, xfer_buf, 0x200, &br);
+        ret = f_read(f, bus_xfer_buf, 0x200, &br);
         if (ret)
             goto fail;
         if (br != 0x200) {
@@ -430,7 +430,7 @@ __attribute__((noinline)) int flash_rp2040(FIL *f, uint32_t off, uint32_t addr, 
             goto fail;
         }
         fd_status.progress = __builtin_bswap16(progress / blocks);
-        flash_range_program(flash_off, xfer_buf, 0x200);
+        flash_range_program(flash_off, bus_xfer_buf, 0x200);
         progress += 1000;
         flash_off += 0x200;
     } while ((progress != end) & 0xFFFFFFFFu);
@@ -462,14 +462,14 @@ __attribute__((noinline)) int install_file(FIL *f, uint32_t off, uint32_t len, c
         UINT br, bw;
         if (unlikely(n > 0x200))
             n = 0x200;
-        res = f_read(f, xfer_buf, n, &br);
+        res = f_read(f, bus_xfer_buf, n, &br);
         if (res) {
             printf("Unable to read update file during FAT programming %d\n", (int32_t)res);
             f_close(&out);
             return res;
         }
         fd_status.progress = __builtin_bswap16(pos * 1000 / len);
-        res = f_write(&out, xfer_buf, br, &bw);
+        res = f_write(&out, bus_xfer_buf, br, &bw);
         if (unlikely(res || bw != br)) {
             printf("Unable to write Flash file during FAT programming %d\n", res);
             f_close(&out);
