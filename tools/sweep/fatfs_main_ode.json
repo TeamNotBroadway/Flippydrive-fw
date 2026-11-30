@@ -1,5 +1,5 @@
 {
-  "src_dir": "/mnt/f/flippydrive-fw/third_party/fatfs",
+  "src_dir": "/mnt/e/flippydrive-fw/third_party/fatfs",
   "sources": [
     "ff.c",
     "ffunicode.c"

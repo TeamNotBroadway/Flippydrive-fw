@@ -1,5 +1,5 @@
 {
-  "src_dir": "/mnt/f/flippydrive-fw/third_party/fatfs",
+  "src_dir": "/mnt/e/flippydrive-fw/third_party/fatfs",
   "sources": ["ff.c", "ffunicode.c"],
   "config": "ffconf.h",
   "base_flags": ["-mcpu=cortex-m0plus", "-mthumb", "-O3", "-DNDEBUG", "-ffunction-sections", "-fno-data-sections", "-c"],

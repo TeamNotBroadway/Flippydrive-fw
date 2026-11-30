@@ -121,4 +121,4 @@ cd cube/swiss; rm -rf build swiss.elf swiss.dol source/images/images.tpl source/
 printf '\x55\x31' | dd of=build/buttons.tpl bs=1 seek=$((0x14dd)) conv=notrunc 2>/dev/null
 make >$W/sw-swiss.log 2>&1
 cd ../packer; rm -rf build swiss.dol swiss.elf; make >$W/pk.log 2>&1
-cmp swiss.dol /mnt/f/flippydrive-fw/original/extracted/swiss-gc.dol && echo "IDENTICAL: swiss-gc.dol" || { echo "DIFFERS: swiss-gc.dol"; exit 1; }
+cmp swiss.dol /mnt/e/flippydrive-fw/original/extracted/swiss-gc.dol && echo "IDENTICAL: swiss-gc.dol" || { echo "DIFFERS: swiss-gc.dol"; exit 1; }

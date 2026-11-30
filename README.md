@@ -176,17 +176,17 @@ pico-sdk 2.1.1, libogc2).
 ```
 python -I tools/fpkg.py original/update.fpkg original/extracted
 python -I tools/gcdisc.py original/extracted/flippydrive-bootloader.bin original/extracted/gc
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- make -C gamecube/apploader
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- bash tools/match_gc.sh
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- make -C gamecube/payload
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- make -C gamecube/stub
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- make -C gamecube/disc
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- bash tools/wsl_build.sh . fw
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- make -C gamecube/apploader
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- bash tools/match_gc.sh
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- make -C gamecube/payload
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- make -C gamecube/stub
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- make -C gamecube/disc
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- bash tools/wsl_build.sh . fw
 ```
 
 Each step takes the previous one's output; the bootloader includes the disc.
 
-`wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- bash tools/check_all.sh` runs all of this plus the
+`wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- bash tools/check_all.sh` runs all of this plus the
 exact build and the package, checks every image and `update.fpkg` against the original, and
 prints each RP2040 image's bytes by source.
 
@@ -197,8 +197,8 @@ Output in WSL: `~/fd-build/fw/{bootloader,main-ode}/flippydrive-*.bin`,
 The exact RP2040 build reuses the C build's objects (`docs/EXACT_BUILD.md`):
 
 ```
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- python3 tools/rp_exact.py bootloader
-wsl.exe -d Ubuntu --cd F:\flippydrive-fw -- python3 tools/rp_exact.py main-ode
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- python3 tools/rp_exact.py bootloader
+wsl.exe -d Ubuntu --cd E:\flippydrive-fw -- python3 tools/rp_exact.py main-ode
 ```
 
 Output in WSL: `~/fd-build/exact-{bootloader,main-ode}/`.
@@ -207,7 +207,7 @@ To package the built images, copy them out of WSL and pack them into a copy of t
 (entries are matched by file name; the others are kept):
 
 ```
-wsl.exe -d Ubuntu --cd F:/flippydrive-fw -- sh -c "mkdir -p build && cp ~/fd-build/exact-bootloader/flippydrive-bootloader.bin ~/fd-build/exact-main-ode/flippydrive-main-ode.bin build/"
+wsl.exe -d Ubuntu --cd E:/flippydrive-fw -- sh -c "mkdir -p build && cp ~/fd-build/exact-bootloader/flippydrive-bootloader.bin ~/fd-build/exact-main-ode/flippydrive-main-ode.bin build/"
 python -I tools/fpkg.py --pack original/update.fpkg build/update.fpkg build/flippydrive-bootloader.bin build/flippydrive-main-ode.bin
 ```
 

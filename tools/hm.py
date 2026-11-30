@@ -73,16 +73,16 @@ def setup():
 
 def prompt(func):
     img, _, a, h, t, size, calls, best, tier = jobs()[func]
-    print(f"""Match one function per F:\\flippydrive-fw\\docs\\DECOMP_AGENT.md (read it first; it is binding).
+    print(f"""Match one function per E:\\flippydrive-fw\\docs\\DECOMP_AGENT.md (read it first; it is binding).
 
 Function {func}, image {img}, address {a}, {size} bytes. Baseline {h}/{t} windows, calls distance {calls}.
-Workspace: F:\\flippydrive-fw\\permute_out\\ws\\{func}\\ (a fresh copy of {img}/; our C is the definition of {func} there).
+Workspace: E:\\flippydrive-fw\\permute_out\\ws\\{func}\\ (a fresh copy of {img}/; our C is the definition of {func} there).
 Run every command from Git Bash as
-  MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- env IMG={img} bash /mnt/f/flippydrive-fw/tools/ws.sh score {func} {a} [--show]
-  MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- python3 /mnt/f/flippydrive-fw/tools/ghidra_fn.py {img} {a[2:]}
-  MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- env IMG={img} bash /mnt/f/flippydrive-fw/tools/ws.sh permute {func} {a} 300
+  MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- env IMG={img} bash /mnt/e/flippydrive-fw/tools/ws.sh score {func} {a} [--show]
+  MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- python3 /mnt/e/flippydrive-fw/tools/ghidra_fn.py {img} {a[2:]}
+  MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- env IMG={img} bash /mnt/e/flippydrive-fw/tools/ws.sh permute {func} {a} 300
 The decomp-permuter's best variant so far (score {best}; lower is better) is under
-F:\\flippydrive-fw\\permute_out\\dp\\{func}\\output-*\\source.c if present; borrow from it only if it raises hits.
+E:\\flippydrive-fw\\permute_out\\dp\\{func}\\output-*\\source.c if present; borrow from it only if it raises hits.
 Edit only files in your workspace. Do not build, commit, or touch any other file.
 Keep the edited function readable C. End with the report the brief specifies, under 15 lines.""")
 

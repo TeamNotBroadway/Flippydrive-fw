@@ -30,8 +30,8 @@ the image and the workspace.
 ## Commands (PowerShell; never put a `$` in the command line)
 
 ```
-wsl.exe -d Ubuntu -- env IMG=IMAGE bash /mnt/f/flippydrive-fw/tools/ws.sh score FUNC 0xADDR --show
-wsl.exe -d Ubuntu -- env IMG=IMAGE bash /mnt/f/flippydrive-fw/tools/ws.sh permute FUNC 0xADDR 300
+wsl.exe -d Ubuntu -- env IMG=IMAGE bash /mnt/e/flippydrive-fw/tools/ws.sh score FUNC 0xADDR --show
+wsl.exe -d Ubuntu -- env IMG=IMAGE bash /mnt/e/flippydrive-fw/tools/ws.sh permute FUNC 0xADDR 300
 ```
 
 IMAGE is `main-ode` or `bootloader`. For a long function, `--show` output is long: pipe it through

@@ -34,5 +34,5 @@ touch -d @1749186084 cubeboot.dol
 # entry's data/cubeboot.gz rule re-makes the payload (new mtime); write the .gz first so it is skipped
 cd ../entry && rm -rf data entry.dol entry.elf && mkdir data && gzip -k -c ../cubeboot/cubeboot.dol > data/cubeboot.gz
 make -s >/dev/null 2>&1
-ORIG=/mnt/f/flippydrive-fw/original/extracted/cubeboot.dol
+ORIG=/mnt/e/flippydrive-fw/original/extracted/cubeboot.dol
 cmp entry.dol $ORIG && echo "IDENTICAL: cubeboot.dol" || { echo "DIFFERS: cubeboot.dol"; exit 1; }
