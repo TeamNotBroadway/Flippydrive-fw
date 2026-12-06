@@ -44,54 +44,57 @@ Every function falls into one of three groups. The tables are generated: run
 
 Bytes in each image by source (exact build):
 
-**bootloader** (0x40600 bytes; 59 of 67 `src.tsv` application functions from C)
+**bootloader** (0x40600 bytes; 60 of 67 application functions from C)
 
 | Component | Bytes from C | Share of image |
 |---|---:|---:|
-| Application (decompiled) | 8110 | 3.1% |
+| Application (decompiled) | 8422 | 3.2% |
 | FatFs R0.15 (vendor-edited) | 27832 | 10.6% |
 | esp-serial-flasher (fork-edited) | 4230 | 1.6% |
-| pico-sdk 2.1.1 | 26260 | 10.0% |
+| pico-sdk 2.1.1 | 26570 | 10.1% |
 | TinyUSB (SDK 2.1.1) | 11325 | 4.3% |
 | newlib / libgcc | 23441 | 8.9% |
 | Embedded GameCube disc and data | 153860 | 58.4% |
-| Strings, padding and fill (generated) | 5010 | 1.9% |
-| **Copied from the original** | **3612** | **1.4%** |
+| Strings, padding and fill (generated) | 4952 | 1.9% |
+| **Copied from the original** | **3048** | **1.2%** |
 
-**main-ode** (0x1b800 bytes; 47 of 55 `src.tsv` application functions from C)
+**main-ode** (0x1b800 bytes; 48 of 57 application functions from C)
 
 | Component | Bytes from C | Share of image |
 |---|---:|---:|
-| Application (decompiled) | 15486 | 13.7% |
+| Application (decompiled) | 15538 | 13.8% |
 | FatFs R0.15 (vendor-edited) | 27484 | 24.4% |
-| pico-sdk 2.1.1 | 26908 | 23.9% |
+| pico-sdk 2.1.1 | 27218 | 24.2% |
 | TinyUSB (SDK 2.1.1) | 11325 | 10.1% |
 | newlib / libgcc | 8985 | 8.0% |
-| Strings, padding and fill (generated) | 7407 | 6.6% |
-| **Copied from the original** | **15045** | **13.4%** |
+| Strings, padding and fill (generated) | 7373 | 6.5% |
+| **Copied from the original** | **14717** | **13.1%** |
+
 
 Functions that are not byte-identical (the exact build copies their bytes from the original):
 
 | Image | Function | Address | Original bytes | Instructions ours/orig | Class | Match | Calls | Literals |
 |---|---|---|---:|---:|---|---:|---|---|
 | bootloader | `usb_uart_bridge` | 0x200000e4 | 256 | 107/107 | reordered | 100% | same | same |
-| bootloader | `fetch_update` | 0x20000424 | 648 | 267/273 | differs | 96% | same | differs (ours: one section address) |
+| bootloader | `fetch_update` | 0x20000424 | 648 | 267/273 | differs | 96% | same | differs (ours SECTION; orig ) |
 | bootloader | `update_and_boot` | 0x200006ac | 852 | 330/334 | differs | 96% | differs (4) | same |
-| bootloader | `install_update` | 0x20000fac | 612 | 219/215 | differs | 97% | same | same |
+| bootloader | `install_update` | 0x20000fac | 612 | 215/215 | differs | 100% | same | same |
 | bootloader | `flash_esp32` | 0x200013a0 | 344 | 149/147 | differs | 97% | same | same |
-| bootloader | `flash_rp2040` | 0x200014f8 | 312 | 135/135 | differs | 98% | differs (2) | same |
 | bootloader | `install_file` | 0x20001630 | 276 | 115/113 | differs | 97% | same | same |
-| bootloader | `esp_dma_read` | 0x20016bf8 | 204 | 83/85 | differs | 93% | same | differs (ours 0x40002b) |
+| bootloader | `esp_dma_read` | 0x20016bf8 | 204 | 83/85 | differs | 93% | same | differs (ours 0x40002b; orig ) |
 | main-ode | `audio_fill` | 0x100816b8 | 1300 | 526/526 | differs | 99% | same | same |
-| main-ode | `adpcm_decode_frame` | 0x10081f4c | 812 | 398/394 | differs | 95% | same | differs (ours 0x7fff 0x1fffff) |
-| main-ode | `req_submit` | 0x10082370 | 144 | 55/55 | differs | 98% | same | same |
+| main-ode | `adpcm_decode_frame` | 0x10081f4c | 812 | 394/394 | differs | 99% | same | differs (ours 0x7fff 0x1fffff; orig ) |
+| main-ode | `req_submit` | 0x10082370 | 144 | 55/55 | reordered | 100% | same | same |
 | main-ode | `cmd_read` | 0x20001354 | 876 | 343/343 | differs | 99% | same | same |
-| main-ode | `cmd_ipc` | 0x2000178c | 7768 | 3238/2977 | differs | 89% | differs (10) | differs (9 words of ours; orig 0x3fff) |
-| main-ode | `qspi_send` | 0x20003a04 | 648 | 267/267 | differs | 99% | same | differs (ours 0x40001b) |
-| main-ode | `aud_dma_irq` | 0x20004038 | 504 | 213/213 | register-only | 100% | same | differs (ours 0x2003ccc8) |
+| main-ode | `cmd_ipc` | 0x2000178c | 7768 | 3238/2977 | differs | 89% | differs (10) | differs (ours 0x20034308 0x20038358 0x20038358 0x2003cd22 0x50200000 0x2003cd22 0x10080ae8 0x2003cd22 SECTION; orig 0x3fff) |
+| main-ode | `qspi_send` | 0x20003a04 | 648 | 267/267 | differs | 99% | same | differs (ours 0x40001b; orig ) |
+| main-ode | `aud_dma_irq` | 0x20004038 | 504 | 213/213 | register-only | 100% | same | differs (ours 0x2003ccc8; orig ) |
 | main-ode | `cmd_audio_stream` | 0x20004230 | 1304 | 508/508 | reordered | 100% | same | same |
 | main-ode | `di_stream_net` | 0x20004884 | 1988 | 855/819 | differs | 93% | differs (10) | differs (ours 0x2003cd22 0x50200010 0x23ee0 0x2d004; orig 0x100939d4) |
-| main-ode | `di_dma_irq` | 0x20005048 | 132 | 13/55 | differs | 20% | differs (3) | differs (ours 0x2003b6b8; orig 0x40c 0x20006758 0x20006754) |
+| main-ode | `dma_irq0` | 0x20005048 | 132 | 53/55 | differs | 95% | same | same |
+
+`exact_summary.py` counts `req_submit` as from C, but `equiv.py` still lists it, with a few
+original bytes inside its range (`gaps.tsv`). The two have not been reconciled.
 
 - **Match**: share of instructions found on both sides, with registers, branch targets and
   stack offsets erased and mnemonics and immediates kept.
@@ -99,8 +102,7 @@ Functions that are not byte-identical (the exact build copies their bytes from t
 - **Literals**: literal-pool words. A word only on our side is usually a constant we load
   where the original builds it in registers, which is not a behaviour difference by itself.
 - **Original bytes** run to the next known function start, so they can include an unidentified
-  neighbour: `di_dma_irq`'s 132 bytes do (ours is 13 instructions), and the `cmd_ipc` and
-  `di_stream_net` regions are cut short by a symbol inside them, so their counts are
+  neighbour. The `cmd_ipc` and `di_stream_net` regions are cut short by a symbol inside them, so their counts are
   approximate. About 700 further copied bytes belong to small unidentified functions between
   known ones (`equiv.py` prints them).
 
@@ -108,8 +110,8 @@ Functions that are not byte-identical (the exact build copies their bytes from t
 
 | Image | Load | Size | SHA-256 | Status |
 |---|---|---|---|---|
-| `flippydrive-bootloader.bin` | 0x10000000 | 0x40600 | fe5e5047…a0c64bf7e | exact build identical, 1.4% of bytes copied from the original; C build links (Decompilation status) |
-| `flippydrive-main-ode.bin` | 0x10080000 | 0x1b800 | cadba959…ec7be7f34 | exact build identical, 13.4% of bytes copied from the original; C build links (Decompilation status) |
+| `flippydrive-bootloader.bin` | 0x10000000 | 0x40600 | fe5e5047…a0c64bf7e | exact build identical, 1.2% of bytes copied from the original; C build links (Decompilation status) |
+| `flippydrive-main-ode.bin` | 0x10080000 | 0x1b800 | cadba959…ec7be7f34 | exact build identical, 13.1% of bytes copied from the original; C build links (Decompilation status) |
 | GameCube disc image (bootloader 0x100002d0) | — | 0x258f4 | 1996f511…7e92af267 | identical (gc-boot-tools `create_iso_header`) |
 | GameCube `main.dol` (in the bootloader's disc image) | 0x81100000 | 0x1d8f4 | 1b787f13…b08dc4c49 | identical |
 | GameCube `apploader.img` (disc 0x2440) | 0x81200000 | 0x2394 | f9c16679…bad319f6b | identical (gc-boot-tools) |
