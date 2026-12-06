@@ -226,4 +226,4 @@ wsl.exe -d Ubuntu --cd F:lippydrive-fw -- bash tools/build_swiss.sh
 
 Output: `~/ext/cubeboot/entry/entry.dol` and `~/ext/swiss-gc/cube/packer/swiss.dol`.
 
-See `docs/PLAN.md` for the toolchain evidence and the approach.
+`docs/ROADMAP.md` is the plan to build every entry from source, and lists what is still copied from the original. See `docs/PLAN.md` for the toolchain evidence and the approach.

@@ -285,38 +285,9 @@ Done:
   every image and `update.fpkg` and checks all of them against the original.
 - esp-serial-flasher: the fork's `esp_loader_connect` and `esp_loader_flash_start` match.
 
-Next, in order:
+Next: `docs/ROADMAP.md` holds the ordered work for every entry. One more item:
 
-1. GameCube payload: match the four `NONMATCHING` functions in `main.c` (removing them
-   from `ASM_BODIES` in `tools/gc_appasm.py`), which brings the strings into C; then the
-   float constant order (`docs/HACKS.md`). Keep `payload.dol` identical.
-2. RP2040 bootloader and main-ode application code: decompile function by function.
-   main-ode's own code is 0x100801e8-0x100829e0; the other unnamed functions between
-   library runs are library statics. Done (exact unless noted): `diskio.c` (FatFs glue and
-   mount), `ioexp.c` (I2C port expander at 0x20), `di.c` (`bus_release`, `di_receive`,
-   `di_error`, `di_init_handlers`), `log.c` (log buffer pool; the `LOG` macro in `log.h`
-   reproduces the inlined logging), `main.c` (`main`, near match; `set_cmd_handler`).
-   `audio.c`/`adpcm.c` (DVD audio streaming and DTK ADPCM; two near matches).
-   `ext.c` (ESP link requests, inih-style INI parser; 0x10082370-0x100829e0, 19 of 20).
-   RAM code: `ram_a.c` (DI handlers, `di_worker`, `disk_write`), `ram_b.c` (ESP QSPI link),
-   `ram_c.c` (`di_gpio_irq`, `bypass_enter`), `ram_d.c` (`cmd_seek`, `cmd_read`, `cmd_wkf`),
-   `ram_e.c` (`cmd_ipc`, the 0xB5 handler, 0x2000178c-0x200035cc), `ram_f.c` (audio DMA IRQ,
-   `cmd_audio_config`, `di_setup`, `di_dispatch`), `ram_g.c` (`di_stream_net`, readahead
-   cache), `ram_h.c` (audio buffer config and status). Flash: `bus_acquire`, `audio_reset`,
-   `flash_b.c` (`config_ini_handler`), the `register_*` handler constructors.
-   Bootloader (all code runs from RAM): `app_a.c`, `app_b.c` (`main` 0x20000af0, update and
-   boot flow), `app_c.c` (filesystem, update.fpkg install, ESP32/RP2040 flashing, handler
-   registration), `app_d.c` (DI handlers and core 1, the `.time_critical` run at 0x200161f0),
-   `esp_port.c` (esp-serial-flasher port layer and ESP32 update calls).
-   Exact by `tools/funcdiff.py` at the `src.tsv` addresses: main-ode 82 of 95, bootloader 60
-   of 69. Not exact: main-ode `cmd_ipc`, `di_stream_net`, `qspi_init`, `qspi_send`,
-   `audio_fill`, `adpcm_decode_frame`, `cmd_read`, `di_worker`, `di_stream_file`,
-   `aud_dma_irq`, `cmd_audio_stream`, `flush_task`, `req_submit`; bootloader
-   `update_and_boot`, `fetch_update`, `install_update`, `install_file`, `flash_esp32`,
-   `flash_rp2040`, `esp_dma_read`, `usb_uart_bridge`, `loader_port_change_baudrate` (not
-   located in the image). Remaining work runs through `tools/permute_jobs.py` and
-   `tools/permute_run.sh`, with every kept variant reviewed for behaviour.
-3. Test harness for the GameCube `.dol`s (stub, payload, `NONMATCHING` builds): boot them
+- Test harness for the GameCube `.dol`s (stub, payload, `NONMATCHING` builds): boot them
    in a GameCube emulator with a scriptable debugger (Dolphin's GDB stub, or a Dolphin
    build with scripting), set breakpoints and compare state against the original build.
    Needed before `NONMATCHING` C is trusted: matching bytes prove nothing about a
