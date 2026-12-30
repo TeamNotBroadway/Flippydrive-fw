@@ -8,6 +8,7 @@ Usage: funcdiff.py IMAGE.bin BASE OBJ... [--show NAME]
 (IMAGE.dol: PowerPC, searched by DOL sections, BASE ignored)
 """
 import collections
+import os
 import pathlib
 import subprocess
 import sys
@@ -16,22 +17,23 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from symmatch import elf_functions, segments, dol_segments  # noqa: E402
 
-import os
 OBJDUMP = os.environ.get('OBJDUMP', '/mnt/c/Tools/arch-arm-none-eabi-14.2.0/bin/arm-none-eabi-objdump')
-PPC_OBJDUMP = '/mnt/c/Tools/devkitppc-20250727/root/opt/devkitpro/devkitPPC/bin/powerpc-eabi-objdump'
+PPC_OBJDUMP = os.path.join(os.environ.get('DEVKITPPC', '/mnt/c/Tools/devkitppc-20250727/root/opt/devkitpro/devkitPPC'),
+                           'bin/powerpc-eabi-objdump')
 PPC = False
 W = 8
-import os
 FORCE = {k: int(v, 16) for k, v in (x.split("=") for x in os.environ.get("AT", "").split(",") if x)}
 
 
 def disasm(code, addr):
-    with tempfile.NamedTemporaryFile(suffix='.bin', delete=False) as f:
-        f.write(code)
     arch = ['-mpowerpc:750', '-EB'] if PPC else ['-marm', '-Mforce-thumb']
-    out = subprocess.run([PPC_OBJDUMP if PPC else OBJDUMP, '-D', '-b', 'binary'] + arch +
-                         [f'--adjust-vma=0x{addr:x}', f.name], capture_output=True, text=True,
-                         env={'LD_LIBRARY_PATH': os.path.join(os.path.dirname(os.path.dirname(OBJDUMP)), 'hostlib')})
+    with tempfile.TemporaryDirectory() as td:
+        path = pathlib.Path(td) / 'function.bin'
+        path.write_bytes(code)
+        out = subprocess.run([PPC_OBJDUMP if PPC else OBJDUMP, '-D', '-b', 'binary'] + arch +
+                             [f'--adjust-vma=0x{addr:x}', str(path)], capture_output=True, text=True,
+                             check=True, env=dict(os.environ, LD_LIBRARY_PATH=os.path.join(
+                                 os.path.dirname(os.path.dirname(OBJDUMP)), 'hostlib')))
     return [l for l in out.stdout.splitlines() if l.startswith('  ') or l[:1].isdigit()][1:]
 
 

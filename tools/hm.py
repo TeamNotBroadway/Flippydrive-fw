@@ -6,7 +6,7 @@
     python3 tools/hm.py status            rescore every workspace against its baseline
     python3 tools/hm.py apply             copy EXACT workspace bodies into the tree (ws_apply.py)
 
-Jobs come from ~/fd-build/exact-nb-IMAGE/status.tsv rows marked 'original' and are kept in
+Jobs come from ~/fd-build/exact-IMAGE/status.tsv rows marked 'original' and are kept in
 permute_out/hm/jobs.tsv. Tier 'hard' (Opus first) when the function is over 1500 bytes or under
 10% of its windows match; 'easy' (Sonnet first, Opus if it stalls) otherwise.
 """
@@ -46,7 +46,7 @@ def setup():
     HM.mkdir(parents=True, exist_ok=True)
     out = ["img\tfunc\taddr\thits\ttotal\tsize\tcalls\tdp_best\ttier"]
     for img in IMGS:
-        st = pathlib.Path(os.path.expanduser(f"~/fd-build/exact-nb-{img}/status.tsv"))
+        st = pathlib.Path(os.path.expanduser(f"~/fd-build/exact-{img}/status.tsv"))
         for l in st.read_text().splitlines():
             a, func, kind = l.split("\t")[:3]
             if kind != "original":

@@ -4,8 +4,8 @@
 
     python3 tools/equiv.py [IMAGE ...] [--md]
 
-For every function the exact build still copies from the original (gaps.tsv), compiles our C
-and compares its instructions with the original's:
+For each application function still supplied by the release image, compare the actual
+CMake object from the link map with the original instructions.
 
   register-only  same instruction sequence once registers and branch targets are erased
   reordered      same instructions (as a multiset) in a different order or block layout;
@@ -18,11 +18,11 @@ literal-pool words (same/differs; a word ours loads from an unresolved section s
 table or a static variable matches any flash or RAM pointer). Equivalence is not proven by any of these; `differs` means
 the code may behave differently.
 """
-import collections, functools, os, pathlib, re, struct, subprocess, sys, tempfile
+import collections, functools, os, pathlib, re, struct, subprocess, sys
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
-import permute as P
+from rp_exact import BASE
 import callseq
 from funcdiff import OBJDUMP, disasm
 from symmatch import segments, elf_functions
@@ -51,7 +51,7 @@ def norm(mn, ops, loose):
 def ours(obj, func, syms):
     """Instructions and literal-pool words of FUNC in OBJ. Pool words are read from the
     section bytes at the addresses its pc-relative loads name (objdump elides zero words)."""
-    out = subprocess.run([OBJDUMP, "-dr", obj], capture_output=True, text=True, env=ENV).stdout
+    out = subprocess.run([OBJDUMP, "-dr", obj], capture_output=True, text=True, env=ENV, check=True).stdout
     ins, pool, rel, inside = [], set(), {}, False
     for l in out.splitlines():
         m = re.match(r"[0-9a-f]+ <(.+)>:", l)
@@ -74,7 +74,7 @@ def ours(obj, func, syms):
     code = next((c for n, c, _ in elf_functions(pathlib.Path(obj).read_bytes()) if n == func), b"")
     lits = []
     for a in sorted(pool):
-        w = struct.unpack_from("<I", code, a)[0] if a + 4 <= len(code) else 0
+        w = struct.unpack_from("<I", code, a)[0]
         if a in rel:
             s = syms.get(rel[a].split("+")[0])
             w = (s + w) if s is not None and not rel[a].startswith(".") else "SECTION"
@@ -87,24 +87,41 @@ def theirs(segs, addr, end):
     for base, data in segs:
         if base <= addr < base + len(data):
             code = data[addr - base:end - base]
-    lines = disasm(code, addr)
+    if not code or len(code) != end - addr:
+        raise ValueError(f"Missing original bytes at {addr:#x}..{end:#x}")
+    # A pool word can look like a 32-bit Thumb instruction beginning at
+    # the preceding word's second half (e.g. 0x20004bba). Read the literal
+    # values from their actual addresses, then hide the pools from objdump
+    # so they cannot also swallow an instruction after the pool.
     pool = set()
-    for l in lines:
-        m = re.search(r"\[pc, #\d+\]\s*@ \((?:0x)?([0-9a-f]+)\)", l)
-        if m:
-            pool.add(int(m.group(1), 16))
+    pos = 0
+    while pos + 2 <= len(code):
+        pc = addr + pos
+        if pc in pool:
+            pos += 4
+            continue
+        h, = struct.unpack_from("<H", code, pos)
+        if h & 0xf800 == 0x4800:
+            target = ((pc + 4) & ~3) + 4 * (h & 255)
+            if target + 4 > end:
+                raise ValueError(f"Literal reference at {pc:#x} past function end {end:#x}")
+            pool.add(target)
+        pos += 4 if h & 0xf800 >= 0xe800 else 2
     ins, lits = [], []
+    masked = bytearray(code)
+    for a in sorted(pool):
+        off = a - addr
+        lits.append(struct.unpack_from("<I", code, off)[0])
+        struct.pack_into("<I", masked, off, 0xbf00bf00)
+    lines = disasm(masked, addr)
     for l in lines:
         m = re.match(r"\s*([0-9a-f]+):\s+([0-9a-f]{4}(?: [0-9a-f]{4})?)\s+(\S+)\s*(.*)", l)
         if not m:
             continue
         a = int(m.group(1), 16)
-        if any(p <= a < p + 4 for p in pool):
-            if a in pool:
-                off = a - addr
-                lits.append(struct.unpack_from("<I", code, off)[0] if off + 4 <= len(code) else None)
+        if (a & ~3) in pool:
             continue
-        if m.group(2) == "0000" and any(a < p <= a + 2 for p in pool):
+        if m.group(2) == "0000" and a + 2 in pool:
             continue  # pool alignment
         ins.append((m.group(3), m.group(4)))
     return ins, lits
@@ -138,13 +155,11 @@ def source_of(img, func):
 def main():
     imgs = [a for a in sys.argv[1:] if not a.startswith("--")] or ["bootloader", "main-ode"]
     md = "--md" in sys.argv
-    if md:
-        print("| Image | Function | Address | Original bytes | Instructions ours/orig | Class | Match | Calls | Literals |")
-        print("|---|---|---|---:|---:|---|---:|---|---|")
+    printed = False
     for img in imgs:
         d = pathlib.Path.home() / f"fd-build/exact-{img}"
         elf = d / "exact.elf"
-        nm = subprocess.run([NM, "-n", str(elf)], capture_output=True, text=True, env=ENV).stdout
+        nm = subprocess.run([NM, "-n", str(elf)], capture_output=True, text=True, env=ENV, check=True).stdout
         syms, starts = {}, set()
         for l in nm.splitlines():
             p = l.split()
@@ -153,41 +168,21 @@ def main():
                 if p[1] in "tTwW" and not p[2].startswith(("$", ".L")):
                     starts.add(int(p[0], 16) & ~1)
         known = callseq.names(img)
-        byname = {v: k for k, v in known.items()}
-        exact = {r.split("\t")[3].rsplit(".", 1)[-1] for r in open(d / "sections.tsv")}  # placed = identical
-        for n, a in syms.items():
-            if n not in byname and (ROOT / img).is_dir():
-                byname[n] = a & ~1
-        funcs, other = [], {}
-        for l in open(d / "gaps.tsv"):
-            c = l.rstrip("\n").split("\t")
-            if len(c) > 2 and c[2] in byname and c[2] not in exact and "|" not in c[2] \
-                    and source_of(img, c[2]):
-                if c[2] not in funcs:
-                    funcs.append(c[2])
-            elif len(c) > 1:  # gaps.tsv names the preceding symbol, so these are other code
-                k = c[2] if len(c) > 2 and c[2] else "(unnamed)"
-                other[k] = other.get(k, 0) + int(c[1])
+        funcs = [(a, f, o) for a, f, o, exact in callseq.functions(img) if not exact]
         binp = ROOT / f"original/extracted/flippydrive-{img}.bin"
-        segs = segments(binp.read_bytes(), int(P.BASE[img], 0))
+        segs = segments(binp.read_bytes(), BASE[img])
         bounds = sorted(starts | set(known))
-        for f in funcs:
-            addr = byname[f]
+        for addr, f, obj in funcs:
             end = next(b for b in bounds if b > addr)
-            src = source_of(img, f)
-            if src is None:
-                print(f"{img} {f}: no source defines it")
-                continue
-            with tempfile.TemporaryDirectory() as td:
-                o = os.path.join(td, "f.o")
-                r = subprocess.run(f"{P.CC} -I{src.parent} {P.build_flags(img, str(src))} -c {src} -o {o}",
-                                   shell=True, capture_output=True, text=True)
-                if r.returncode:
-                    print(f"{img} {f}: compile failed")
-                    continue
-                a_ins, a_lit = ours(o, f, syms)
-                dist, _, _ = callseq.check(str(binp), int(P.BASE[img], 0), o, f, addr, img)
+            a_ins, a_lit = ours(obj, f, syms)
+            dist, _, _ = callseq.check(binp, BASE[img], obj, f, addr, img)
             b_ins, b_lit = theirs(segs, addr, end)
+            if not a_ins or not b_ins:
+                raise ValueError(f"{img} {f}: no instructions to compare")
+            if md and not printed:
+                print("| Image | Function | Address | Original bytes | Instructions ours/orig | Class | Match | Calls | Literals |")
+                print("|---|---|---|---:|---:|---|---:|---|---|")
+            printed = True
             na = [norm(m, x, False) for m, x in a_ins]
             nb = [norm(m, x, False) for m, x in b_ins]
             la = collections.Counter(norm(m, x, True) for m, x in a_ins)
@@ -198,20 +193,21 @@ def main():
                 cls = "reordered"
             else:
                 cls = "differs"
-            match = sum((la & lb).values()) / max(sum(la.values()), sum(lb.values()), 1)
+            matched = sum((la & lb).values())
+            total = max(sum(la.values()), sum(lb.values()), 1)
+            match = f"{matched}/{total} ({100 * matched / total:.2f}%)"
             calls = "same" if dist == 0 else f"differs ({dist})"
             miss, left = lits_unmatched(a_lit, b_lit)
             lit = "same" if not miss and not left else \
                 "differs (ours " + " ".join(x if isinstance(x, str) else f"{x:#x}" for x in miss) + \
                 "; orig " + " ".join(f"{x:#x}" if x is not None else "?" for x in left) + ")"
-            row = (img, f, f"{addr:#x}", end - addr, f"{len(a_ins)}/{len(b_ins)}", cls, f"{100 * match:.0f}%", calls, lit)
+            row = (img, f, f"{addr:#x}", end - addr, f"{len(a_ins)}/{len(b_ins)}", cls, match, calls, lit)
             if md:
                 print("| " + " | ".join(f"`{x}`" if i == 1 else str(x) for i, x in enumerate(row)) + " |")
             else:
                 print("\t".join(map(str, row)), flush=True)
-        if not md:
-            print(f"{img}: other copied bytes, by preceding symbol: " +
-                  ", ".join(f"{k} {v}" for k, v in sorted(other.items(), key=lambda t: -t[1])))
+    if not printed:
+        print("All tracked application functions match. No fallback functions to compare.")
 
 
 if __name__ == "__main__":

@@ -17,9 +17,12 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TC = "/mnt/c/Tools/arch-arm-none-eabi-14.2.0"
+TC = os.environ.get("PICO_TOOLCHAIN_PATH", "/mnt/c/Tools/arch-arm-none-eabi-14.2.0")
 ENV = dict(os.environ, LD_LIBRARY_PATH=f"{TC}/hostlib")
 BASE = {"bootloader": 0x10000000, "main-ode": 0x10080000}
+# pico_malloc links with --wrap. Only undefined references are redirected.
+# Keep libc's allocator entry points distinct from their mutex wrappers.
+WRAPPED_ALLOCATORS = ("malloc", "calloc", "realloc", "free")
 
 R_ARM_ABS32, R_ARM_REL32, R_ARM_THM_CALL, R_ARM_THM_JUMP24, R_ARM_TARGET1 = 2, 3, 10, 30, 38
 R_ARM_THM_JUMP11, R_ARM_THM_JUMP8 = 102, 103
@@ -30,6 +33,8 @@ ABS_TYPES = (R_ARM_ABS32, R_ARM_TARGET1)
 VENEER = bytes.fromhex("01b4024884460 1bc60470 0bf".replace(" ", ""))
 STT_FUNC = 2
 SHT_PROGBITS, SHF_ALLOC = 1, 2
+SHT_INIT_ARRAY, SHT_FINI_ARRAY, SHT_PREINIT_ARRAY = 14, 15, 16
+ARRAY_TYPES = {SHT_PREINIT_ARRAY: "preinit", SHT_INIT_ARRAY: "init", SHT_FINI_ARRAY: "fini"}
 MIN_SEARCH = 12  # unmasked bytes a section needs before a unique byte search may place it
 
 
@@ -189,7 +194,8 @@ def bl_target(h1, h2, pc):
 
 def placeable(o, idx):
     s = o.secs[idx]
-    return (s["type"] == SHT_PROGBITS and s["flags"] & SHF_ALLOC and s["size"] > 0
+    return ((s["type"] == SHT_PROGBITS or s["type"] in ARRAY_TYPES)
+            and s["flags"] & SHF_ALLOC and s["size"] > 0
             and s["flags"] & 0x30 != 0x30 and s["name"] not in o.dup)
 
 
@@ -268,7 +274,13 @@ def constraints(img, addr, o, idx):
         elif sym["shndx"] == 0xfff1:  # SHN_ABS: nothing to place
             continue
         else:
-            out.append((("abs", sym["name"]), val | (1 if call else 0), call))
+            name = sym["name"]
+            if not sym["shndx"]:
+                if name in WRAPPED_ALLOCATORS:
+                    name = "__wrap_" + name
+                elif name.startswith("__real_") and name[7:] in WRAPPED_ALLOCATORS:
+                    name = name[7:]
+            out.append((("abs", name), val | (1 if call else 0), call))
     return out, None
 
 
@@ -344,8 +356,25 @@ class Placer:
         return None
 
     def search(self, o, idx):
-        """The unique address where the section's unmasked bytes occur, or None."""
+        """Look for a unique occurrence after resolving known section pointers.
+
+        A switch table may contain only relocations. Each entry still has a
+        compiler-generated addend, so a known function start is sufficient
+        to search for the whole table before the body itself matches.
+        """
         code, mask = o.bytes(idx), o.mask(idx)
+        if len(code) >= MIN_SEARCH and len(code) - sum(mask) < MIN_SEARCH:
+            code = bytearray(code)
+            for off, typ, si, _ in o.rels.get(idx, ()):
+                sym = o.syms[si]
+                if typ not in ABS_TYPES or sym["bind"] != 0 or not sym["shndx"]:
+                    continue
+                base = self.known.get(("sec", o.path, sym["shndx"]))
+                if base is None:
+                    continue
+                addend, = struct.unpack_from("<I", code, off)
+                struct.pack_into("<I", code, off, (base + sym["value"] + addend) & 0xffffffff)
+                mask[off:off + 4] = bytes(4)
         if len(code) - sum(mask) < MIN_SEARCH:
             return None
         best, run, start = (0, 0), 0, 0
@@ -403,11 +432,30 @@ class Placer:
                 return
 
 
+def seed_arrays(pl, order):
+    """Use the C link's constructor order, relocated to the original runtime's array bounds."""
+    for typ, name in ARRAY_TYPES.items():
+        entries = [(a, n, o, i) for a, n, o, i in order if o.secs[i]["type"] == typ]
+        start = pl.known.get(("abs", f"__{name}_array_start"))
+        end = pl.known.get(("abs", f"__{name}_array_end"))
+        if not entries or start is None or end is None:
+            continue
+        base = entries[0][0]
+        if entries[-1][0] + entries[-1][1] - base != end - start:
+            continue
+        for addr, _, o, idx in entries:
+            key = ("sec", o.path, idx)
+            if key not in pl.known and placeable(o, idx):
+                pl.seed(key, start + addr - base, "C-link constructor order")
+    pl.run()
+
+
 def neighbour_seed(pl, objs, mapfile, builddir, reach=0x40):
     """Place sections too small for a byte search and not referenced from placed code (preinit
     stubs, constructors) next to a placed neighbour: at that neighbour's address plus their
     distance in the C build's own link, if that distance is at most REACH."""
     order = c_link_order(objs, mapfile, builddir)
+    seed_arrays(pl, order)
     while True:
         progress = False
         for i, (f, size, o, idx) in enumerate(order):
@@ -469,7 +517,7 @@ def merged_strings(objs):
     return out
 
 
-def classify(img, vma, data, strings, known_funcs):
+def classify(img, vma, data, strings, known_funcs, string_refs):
     """Split a gap into ('zero', n), ('veneer', bytes), ('string', bytes) and ('orig', n) pieces."""
     pieces, i, n = [], 0, len(data)
 
@@ -491,7 +539,9 @@ def classify(img, vma, data, strings, known_funcs):
                 i += len(VENEER) + 4
                 continue
         e = data.find(b"\0", i)
-        if e >= 0 and e - i >= 2 and data[i:e + 1] in strings:
+        # One-character literals ("/", "#", "]") need an actual merged-string
+        # relocation to this address. Avoid treating opcode bytes as short strings.
+        if e > i and (e - i >= 2 or vma + i in string_refs) and data[i:e + 1] in strings:
             add("string", data[i:e + 1])
             i = e + 1
             continue
@@ -539,6 +589,7 @@ def write_link(img, img_name, pl, out, copy, strings, report):
         spans.append((img.base + pos, img.base + pos, len(img.data) - pos))
 
     known_funcs = {v & ~1 for v in pl.known.values()} | {a for a in pl.placed.values()}
+    string_refs = {v for k, v in pl.known.items() if k[0] == "fix"}
     gaps, ld = [], []
     bin_name = f"flippydrive-{img_name}.bin"
     ld.append("SECTIONS\n{")
@@ -553,7 +604,7 @@ def write_link(img, img_name, pl, out, copy, strings, report):
                 body = []
                 off = img.offset(cur)
                 p = 0
-                for kind, b in classify(img, cur, img.data[off:off + addr - cur], strings, known_funcs):
+                for kind, b in classify(img, cur, img.data[off:off + addr - cur], strings, known_funcs, string_refs):
                     report.append((cur + p, len(b), kind))
                     if kind == "orig":
                         body.append(f'    .incbin "{bin_name}", 0x{off + p:x}, 0x{len(b):x}\n')
@@ -630,10 +681,16 @@ def main():
         if not o.path.startswith(app_dir):
             continue
         for sym in o.syms:
-            if sym["type"] == STT_FUNC and sym["name"] in src and 0 < sym["shndx"] < 0xff00 \
-                    and sym["value"] & ~1 == 0 and sym["size"] == o.secs[sym["shndx"]]["size"]:
-                pl.seed(("sec", o.path, sym["shndx"]), src[sym["name"]], "src.tsv")
-                cands.append((sym["name"], src[sym["name"]], o.path, sym["shndx"]))
+            idx = sym["shndx"]
+            if (sym["type"] != STT_FUNC or sym["name"] not in src or
+                    not 0 < idx < len(o.secs) or sym["value"] & ~1 or not sym["size"]):
+                continue
+            # gas can place a Thumb NOP after .size to align the next section.
+            # Count the function and still compare the entire section including padding.
+            if sym["size"] > o.secs[idx]["size"] or o.bytes(idx)[sym["size"]:] not in (b"", b"\xc0\x46"):
+                continue
+            pl.seed(("sec", o.path, idx), src[sym["name"]], "src.tsv")
+            cands.append((sym["name"], src[sym["name"]], o.path, idx))
     pl.run()
     neighbour_seed(pl, objs, builddir / f"flippydrive-{name}.elf.map", builddir)
 
@@ -668,7 +725,8 @@ def main():
         run([gcc, "-mcpu=cortex-m0plus", "-mthumb", "-c", f"-Wa,-I{orig_path.parent}", f"{s}.s", "-o", f"{s}.o"],
             cwd=out)
     run([gcc, "-nostdlib", "-nostartfiles", "-Wl,-T,exact.ld", "-Wl,--no-check-sections", "-Wl,--no-warn-rwx-segments",
-         "-Wl,-Map,exact.map", "-o", "exact.elf", "gaps.o", "syms.o"] + list(copy.values()), cwd=out)
+         "-Wl,-Map,exact.map", "-o", "exact.elf", "gaps.o", "syms.o"] +
+        [f"-Wl,--wrap={n}" for n in WRAPPED_ALLOCATORS] + list(copy.values()), cwd=out)
     run([f"{TC}/bin/arm-none-eabi-objcopy", "-O", "binary", "exact.elf", f"flippydrive-{name}.bin"], cwd=out)
 
     # status.tsv: the src.tsv functions; sections.tsv: every placed section; gaps.tsv: what is

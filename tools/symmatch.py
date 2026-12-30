@@ -93,17 +93,25 @@ def elf_functions(elf):
             yield cstr(strtab + st_name), code, mask
 
 
+def object_label(path):
+    """Report objects below ~/fd-build relative to home, even in nested test homes."""
+    home = pathlib.Path.home()
+    if path.is_relative_to(home / 'fd-build'):
+        path = path.relative_to(home)
+    return path.as_posix()
+
+
 def sources(paths):
     for p in map(pathlib.Path, paths):
         if p.is_dir():
             for o in sorted(p.rglob('*.o')) + sorted(p.rglob('*.obj')):
-                yield o.as_posix(), o.read_bytes()
+                yield object_label(o), o.read_bytes()
         elif p.suffix == '.a':
             for mname, body in ar_members(p.read_bytes()):
                 if body[:4] == b'\x7fELF':
                     yield f'{p.name}:{mname}', body
         else:
-            yield p.as_posix(), p.read_bytes()
+            yield object_label(p), p.read_bytes()
 
 
 def dol_segments(img):
