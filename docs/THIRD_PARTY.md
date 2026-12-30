@@ -9,6 +9,23 @@ revision is unknown. The 200-byte line buffer, 50-byte names and comment
 rules follow this firmware. The [BSD-3-Clause notice](../third_party/inih/LICENSE.txt)
 is retained from [upstream](https://github.com/benhoyt/inih/blob/523093ea012a3591550a676f9d811557a1243ee0/LICENSE.txt).
 
+## GameCube loader and release data
+
+The disc loader's [`memset`](../gamecube/stub/source/memset.c) is a 32-bit
+PowerPC reconstruction of the routine at `0x81101478`. All 384 bytes match
+the copy in devkitPPC r47.1's newlib 4.5.0. See `newlib/libc/string/memset.c`
+in the [newlib source archive](https://sourceware.org/pub/newlib/newlib-4.5.0.20241231.tar.gz)
+and the [newlib notices](../third_party/newlib/COPYING.NEWLIB). The loader
+also has a distinct [startup routine named `_memset`](../gamecube/stub/source/start.S).
+
+The first build imports two textures each from the 1.4.6 boot menu, backup
+utility and remote utility. It extracts 2,192 ordered disc titles from
+`backup.dol`. These PNGs and title records stay under the ignored `build/`
+directory by default. The [disc builder](../gamecube/disc/create_iso_header/create_iso_header.c)
+retains 544 bytes of release padding. See [the matching notes](HACKS.md#gamecube-and-data)
+for the disc offsets and [the input list](ROADMAP.md#data-and-dependencies)
+for the release constants.
+
 ## Standalone programs
 
 All hashes and version numbers refer to the

@@ -14,6 +14,14 @@ and [GPLv2 license](../payload/source/cubeboot/LICENSE). The title database
 and artwork are imported locally from the release. This reconstruction
 does not establish redistribution rights for those assets.
 
+The earlier roadmap asked about a possible CleanRip connection. Comparing
+the application in [backup.c](backup.c) with the main programs in
+[CleanRip a58af55](https://github.com/emukidid/cleanrip/blob/a58af553d27915b2519b222fa6f6e5a6ede7c6ad/source/main.c)
+and [OffBroadway's fork c4a54ed](https://github.com/OffBroadway/cleanrip/blob/c4a54ed0d3480a046d899a7aa649b00e5fe10b18/source/main.c)
+did not identify a matching implementation. Function names here are
+inferred, and similar disc titles alone cannot establish the origin of
+the code. Derivation from other files or earlier revisions remains open.
+
 The complete DOL comparison establishes the match. The emulated reference
 and rebuilt workers run identical code for release 1.4.6. Their scenarios
 and expected results serve as regression tests for later changes.

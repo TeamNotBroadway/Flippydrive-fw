@@ -1,5 +1,5 @@
 /* 32-bit PowerPC reconstruction of the newlib routine at 0x81101478.
- * The loader also defines a distinct _memset in its startup assembly.
+ * See third_party/newlib/COPYING.NEWLIB. Startup also defines _memset.
  * Use byte stores up to the next word boundary and for the final tail.
  * The makefile disables strict aliasing for the aligned word stores. */
 #include <stddef.h>
