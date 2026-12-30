@@ -43,6 +43,7 @@ done
 cd "$root"
 source tools/env.sh
 source tools/prepare_gc.sh
+if ! "$reuse"; then fd_check_build_tools; fi
 
 for input in {art,backup/art,remote/art}/{font,logo}.png backup/titles.inc; do
     if [[ ! -f $assets/$input || ! -s $assets/$input || ! -r $assets/$input ]]; then

@@ -182,13 +182,15 @@ def main():
     args = parser.parse_args()
     if not args.download_only and (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         parser.error("Install on x86-64 Linux or in WSL. Use --download-only on other hosts.")
-    if not args.download_only:
-        check_host()
     if args.check_installed:
         if not os.environ.get("PICO_SDK_PATH") or not os.environ.get("PICO_TOOLCHAIN_PATH"):
             parser.error("source tools/env.sh before checking the installed tools")
+        # A caller-supplied compiler can have different runtime requirements.
+        # Run the selected tools instead of testing the pinned binaries' host ABI.
         check_installed()
         return
+    if not args.download_only:
+        check_host()
 
     if not args.skip_firmware:
         fetch(ROOT / "original/update.fpkg", RELEASE, RELEASE_SHA)

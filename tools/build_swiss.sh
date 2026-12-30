@@ -11,6 +11,7 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --no-verify ]]; then
     echo "Usage: bash tools/build_swiss.sh [--no-verify]" >&2
     exit 2
 fi
+fd_check_build_tools
 cache=$root/build/third-party
 W=${FD_THIRD_PARTY:-$HOME/fd-build/third-party}/swiss
 trap 'echo "Swiss build failed at line $LINENO. See logs under $W" >&2' ERR

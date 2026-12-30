@@ -29,10 +29,25 @@ export LD_LIBRARY_PATH=$PICO_TOOLCHAIN_PATH/hostlib${LD_LIBRARY_PATH:+:$LD_LIBRA
 export PATH=$PICO_TOOLCHAIN_PATH/bin:$DEVKITPPC/bin:$DEVKITPRO/tools/bin:$PATH
 unset fd_tools
 
+fd_check_build_tools() {
+    local tool
+    # Keep the original WSL installations as a fallback for existing checkouts.
+    if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+        export PATH="$PATH:/mnt/c/Tools/cmake-3.31.8-linux-x86_64/bin:/mnt/c/Tools/ninja-linux-1.12.1"
+    fi
+    for tool in cmake ninja; do
+        if ! command -v "$tool" >/dev/null; then
+            echo "Missing $tool. Install the host packages listed in docs/BUILD.md." >&2
+            return 1
+        fi
+    done
+}
+
 # Fail before rebuilding GameCube programs if CMake would reject this tree
 # or silently keep a different compiler from an older configuration.
 fd_check_arm_build() {
     local src=$1 cache=$HOME/fd-build/$2/CMakeCache.txt name path want
+    fd_check_build_tools || return 1
     if [[ -f $cache ]]; then
         while IFS='=' read -r name path; do
             case "$name" in

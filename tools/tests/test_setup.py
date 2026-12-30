@@ -22,6 +22,16 @@ class SetupTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "libelf"):
                 setup.check_host()
 
+    def test_check_installed_uses_selected_tools_without_install_preflight(self):
+        custom = {"FD_USE_ENV": "1", "PICO_SDK_PATH": "/sdk", "PICO_TOOLCHAIN_PATH": "/arm"}
+        with patch.object(sys, "argv", ["setup_arm.py", "--check-installed"]), \
+                patch.dict(os.environ, custom), patch.object(setup.platform, "system", return_value="Linux"), \
+                patch.object(setup.platform, "machine", return_value="x86_64"), \
+                patch.object(setup, "check_host") as preflight, patch.object(setup, "check_installed") as check:
+            setup.main()
+        preflight.assert_not_called()
+        check.assert_called_once_with()
+
     def test_wrong_compiler_and_binutils(self):
         for versions, missing in ((["gcc 13.1.0"], "14.2.0"), (["gcc 14.2.0", "objdump 2.44"], "2.43")):
             with self.subTest(versions=versions), patch.object(setup.subprocess, "check_output", side_effect=versions):
