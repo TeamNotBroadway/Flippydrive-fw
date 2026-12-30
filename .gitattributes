@@ -1,4 +1,8 @@
 *.sh text eol=lf
+*.mk text eol=lf
 Makefile text eol=lf
 *.ld text eol=lf
 *.S text eol=lf
+# Keep the existing CRLF blobs so changes to these files stay reviewable.
+main-ode/flippy.h -text whitespace=cr-at-eol
+third_party/fatfs/CMakeLists.txt -text whitespace=cr-at-eol
