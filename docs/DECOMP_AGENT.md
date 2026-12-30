@@ -1,5 +1,9 @@
 # Function matching: agent brief
 
+This is the historical per-function workflow. All tracked RP2040 application
+functions now match release 1.4.6. Start with the [build guide](BUILD.md)
+and [verification notes](EXACT_BUILD.md) for the current checks.
+
 Instructions for one agent matching one function against the original image: a vendored
 library function or an application function. The task prompt names the function, its address,
 the image and the workspace.
