@@ -1,0 +1,14 @@
+0x80005348	texture_load
+0x800053ec	draw_texture
+0x80005608	draw_text
+0x800058a4	dvd_custom_net_status
+0x8000592c	dvd_enter_remote
+0x800059d0	video_init
+0x80005e60	set_clear_color
+0x80005ea8	frame_begin
+0x80005f68	frame_end
+0x80006030	log_printf
+0x800061a8	gfx_init
+0x80006274	remote_menu
+0x8000691c	main
+0x80006938	draw_textf

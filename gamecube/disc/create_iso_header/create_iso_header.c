@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <string.h>
-#include <memory.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 #include <sys/types.h>
@@ -8,7 +8,7 @@
 #include <endian.h>
 #include <byteswap.h>
 
-#if defined(__LITTLE_ENDIAN)
+#if __BYTE_ORDER == __LITTLE_ENDIAN
 #define cpu_to_be32(val) bswap_32(val)
 #define be32_to_cpu(val) bswap_32(val)
 #define cpu_to_be16(val) bswap_16(val)
@@ -55,28 +55,21 @@ struct gcm_minimal_header
     uint8_t padding[0x0220];
 } __attribute__((__packed__));
 
-void write_struct(char *path, void *obj, size_t size)
+_Static_assert(sizeof(struct gcm_minimal_header) == 0x8000, "Unexpected disc header layout");
+_Static_assert(offsetof(struct gcm_minimal_header, padding) == 0x7de0, "Unexpected disc padding offset");
+
+static void write_struct(const char *path, const void *obj, size_t size)
 {
-    // open file for writing
-    FILE *outfile = fopen(path, "wb");
-    if (outfile == NULL)
-    {
-        fprintf(stderr, "\nError opened file\n");
-        exit(1);
+    FILE *file = fopen(path, "wb");
+    if (!file) {
+        perror(path);
+        exit(EXIT_FAILURE);
     }
-
-    // write struct to file
-    int flag = 0;
-    flag = fwrite(obj, size, 1, outfile);
-    if (flag)
-    {
-        printf("successfully wrote %s\n", path);
+    size_t written = fwrite(obj, 1, size, file);
+    if (fclose(file) != 0 || written != size) {
+        fprintf(stderr, "Could not write %s\n", path);
+        exit(EXIT_FAILURE);
     }
-    else
-        printf("Error Writing to File!\n");
-
-    // close file
-    fclose(outfile);
 }
 
 static void default_disk_header(struct gcm_disk_header *dh)
@@ -88,7 +81,7 @@ static void default_disk_header(struct gcm_disk_header *dh)
     dh->info.magic = cpu_to_be32(0xc2339f3d);
 
     dh->info.audio_streaming = 1; // enable audio streaming
-    dh->info.stream_buffer_size - 0;
+    dh->info.stream_buffer_size = 0;
 
     strcpy(dh->game_name, "GAMECUBE COMPAT BOOTLOADER");
 
@@ -135,68 +128,20 @@ static void default_minimal_fst(struct gcm_minimal_fst *fst_bin)
     strcpy(fst_bin->string_table, "opening.bnr");
 }
 
-uint8_t *read_file_into_buffer(const char *filename, size_t *size)
+static size_t read_asset(const char *path, uint8_t *dest, size_t capacity)
 {
-    FILE *file;
-    uint8_t *buffer;
-
-    // Open the file
-    file = fopen(filename, "rb");
-    if (!file)
-    {
-        perror("Failed to open file");
-        return NULL;
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        perror(path);
+        exit(EXIT_FAILURE);
     }
-
-    // Seek to the end of the file
-    if (fseek(file, 0, SEEK_END) != 0)
-    {
-        perror("Failed to seek to end of file");
-        fclose(file);
-        return NULL;
+    size_t bytes = fread(dest, 1, capacity, file);
+    int fits = bytes > 0 && fgetc(file) == EOF && !ferror(file);
+    if (fclose(file) != 0 || !fits) {
+        fprintf(stderr, "Expected a nonempty %s of at most %zu bytes\n", path, capacity);
+        exit(EXIT_FAILURE);
     }
-
-    // Get the current file position, which is the file's size
-    long filesize = ftell(file);
-    if (filesize == -1)
-    {
-        perror("Failed to determine file size");
-        fclose(file);
-        return NULL;
-    }
-
-    // Go back to the start of the file
-    rewind(file);
-
-    // Allocate memory for the entire file
-    buffer = (char *)malloc(filesize);
-    if (!buffer)
-    {
-        perror("Failed to allocate memory for file");
-        fclose(file);
-        return NULL;
-    }
-
-    // Read the entire file into the buffer
-    size_t readSize = fread(buffer, 1, filesize, file);
-    if (readSize != filesize)
-    {
-        perror("Failed to read file into buffer");
-        free(buffer);
-        fclose(file);
-        return NULL;
-    }
-
-    // Close the file
-    fclose(file);
-
-    // Set the size (if the caller is interested)
-    if (size != NULL)
-    {
-        *size = filesize;
-    }
-
-    return buffer;
+    return bytes;
 }
 
 // flippydrive-fw: the original disc's bytes 0x7de0-0x8000, which upstream leaves as whatever
@@ -240,9 +185,9 @@ static const uint8_t original_stack_bytes[0x220] = {
 
 int main(int argc, char *argv[])
 {
-    if (argc < 2)
+    if (argc != 3)
     {
-        printf("usage: create_iso_header <size of apploader>\n");
+        fprintf(stderr, "usage: create_iso_header <apploader.bin> <opening.bnr>\n");
         exit(1);
     }
 
@@ -253,25 +198,13 @@ int main(int argc, char *argv[])
     default_apploader_header(&header.al_header);
     default_minimal_fst(&header.fst_bin);
 
-    char *apploader_bin_path = argv[1];
-    size_t apploader_bin_size = 0;
-    uint8_t *apploader_bin = read_file_into_buffer(apploader_bin_path, &apploader_bin_size);
-    header.al_header.size = cpu_to_be32(apploader_bin_size);
-    memcpy(&header.al_bin[0], apploader_bin, apploader_bin_size);
-
-    char *banner_bin_path = argv[2];
-    size_t banner_bin_size = 0;
-    uint8_t *banner_bin = read_file_into_buffer(banner_bin_path, &banner_bin_size);
-    memcpy(&header.bnr_bin[0], banner_bin, banner_bin_size);
-
-    // uint32_t header_offset = (uint32_t)&header;
-    // printf("boot offset = %x (%x) sized %s\n", (uint32_t)&header.dh - header_offset, (uint32_t)&header.dh - header_offset == 0x00000000, sizeof(struct gcm_disk_header) == 0x0440 ? "GOOD" : "BAD");
-    // printf("bi2 offset = %x (%x) sized %s\n", (uint32_t)&header.dhi_w - header_offset, (uint32_t)&header.dhi_w - header_offset == 0x00000440, sizeof(struct dhi_wrapper) == 0x2000 ? "GOOD" : "BAD");
-    // printf("al_header offset = %x (%x) sized %s\n", (uint32_t)&header.al_header - header_offset, (uint32_t)&header.al_header - header_offset == 0x00002440, "GOOD");
-    // printf("fst offset = %x (%x) sized %s\n", (uint32_t)&header.fst_bin - header_offset, (uint32_t)&header.fst_bin - header_offset == 0x00006440, sizeof(struct gcm_minimal_fst) == 0x0040 ? "GOOD" : "BAD");
-    // printf("bnr offset = %x (%x) total %x\n", (uint32_t)&header.bnr_bin - header_offset, (uint32_t)&header.bnr_bin - header_offset == 0x00006480, sizeof(struct gcm_minimal_header));
-
-    memcpy((uint8_t *)&header + 0x7de0, original_stack_bytes, sizeof(original_stack_bytes));
+    size_t apploader_size = read_asset(argv[1], header.al_bin, sizeof(header.al_bin));
+    header.al_header.size = cpu_to_be32(apploader_size);
+    if (read_asset(argv[2], header.bnr_bin, sizeof(header.bnr_bin)) != sizeof(header.bnr_bin)) {
+        fprintf(stderr, "Expected a %zu-byte GameCube banner\n", sizeof(header.bnr_bin));
+        return EXIT_FAILURE;
+    }
+    memcpy(header.padding, original_stack_bytes, sizeof(header.padding));
 
     write_struct("boot.bin", &header.dh, sizeof(struct gcm_disk_header));
     write_struct("bi2.bin", &header.dhi_w.dhi, sizeof(struct gcm_disk_header_info));

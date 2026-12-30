@@ -2,7 +2,7 @@
 # Sources: OffBroadway/gc-boot-tools 8d59fb2 (branch save-ipl-fastboot), ppc/apploader and
 # ppc/common, built as its ppc/apploader/Makefile does, except that ppc/common/lib.c is
 # compiled without -fno-builtin: the original's memset is GCC's loop-to-memset call.
-DEVKITPRO ?= /mnt/c/Tools/devkitppc-20250727/root/opt/devkitpro
+DEVKITPRO ?= $(HOME)/fd-build/toolchain/devkitpro
 DEVKITPPC := $(DEVKITPRO)/devkitPPC
 BUILD ?= $(HOME)/fd-build/gc-apploader
 
@@ -32,14 +32,14 @@ $(BUILD)/apploader.elf: $(OBJS) ppc/apploader/apploader_ldscript.txt
 		-Wl,-e,al_start -Wl,--defsym,EXI=0xCC006800 -Wl,-T,ppc/apploader/apploader_ldscript.txt \
 		$(OBJS) -o $@
 
-$(BUILD)/%.o: ppc/apploader/%.c | $(BUILD)
-	$(CC) -O2 -fno-builtin -fno-toplevel-reorder -c $< -o $@
+$(BUILD)/%.o: ppc/apploader/%.c Makefile | $(BUILD)
+	$(CC) -g -MMD -MP -O2 -fno-builtin -fno-toplevel-reorder -c $< -o $@
 
-$(BUILD)/lib.o: ppc/common/lib.c | $(BUILD)
-	$(CC) -O2 -fno-toplevel-reorder -c $< -o $@
+$(BUILD)/lib.o: ppc/common/lib.c Makefile | $(BUILD)
+	$(CC) -g -MMD -MP -O2 -fno-toplevel-reorder -c $< -o $@
 
-$(BUILD)/misc.o: ppc/common/misc.S | $(BUILD)
-	$(CC) -c $< -o $@
+$(BUILD)/misc.o: ppc/common/misc.S Makefile | $(BUILD)
+	$(CC) -g -MMD -MP -c $< -o $@
 
 $(BUILD):
 	mkdir -p $@
@@ -47,4 +47,5 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
+-include $(OBJS:.o=.d)
 .PHONY: all clean

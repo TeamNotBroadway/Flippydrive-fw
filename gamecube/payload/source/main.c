@@ -14,17 +14,6 @@
 #include "gfx.h"
 #include "video.h"
 
-#ifdef NONMATCHING
-#define ASM_REF
-#else
-// Used only from the asm bodies, which address it by number: GCC must still emit it, and
-// gc_appasm.py gives main.inc a reference to it for --gc-sections.
-#define ASM_REF __attribute__((used))
-// A function whose body is the original's code (gc_appasm.py), until its C matches. noipa:
-// GCC must neither inline it nor learn from its body (it ends in __builtin_unreachable).
-#define ASM_BODY ASM_REF __attribute__((noipa))
-#endif
-
 // DI command 0xB3's reply: up to 8 boot entry names.
 typedef struct {
     u32 unknown;
@@ -45,18 +34,19 @@ u8 boot_requested;   // START pressed while the firmware waits (progress 0xffff)
 u8 video_ready;
 u8 skip_stub;
 u8 ignore_config;    // set when the menu was entered: config bits are not applied
-ASM_REF u32 dol_fd;
+u32 dol_fd;
 
-ASM_REF static menu_item_t main_items[5];
-ASM_REF static menu_item_t menu_items[9];
+static menu_item_t main_items[5];
+static menu_item_t menu_items[9];
 static flippydrive_net_status_t net_status;
 static GCN_ALIGNED(firmware_status_blob_t) fw_status;
-ASM_REF static boot_entries_t boot_entries;
-static texture_t logo;
+static boot_entries_t boot_entries;
+// The symbol spelling affects GCC's choice of spill slots in main_menu.
+static texture_t logo_texture;
 static texture_t font;
-ASM_REF static GCN_ALIGNED(u8) dol_hdr[256];
+static GCN_ALIGNED(u8) dol_hdr[256];
 static u64 start_time;      // ms
-ASM_REF static menu_item_t *selected_item;
+static menu_item_t *selected_item;
 static char dprintf_buf[256];
 static GCN_ALIGNED(u32) config[8];   // DI reload-config reply, 32 bytes; word 0 is the bits
 
@@ -84,13 +74,15 @@ void bypass(void) {
     exit(1);
 }
 
-#ifdef NONMATCHING
+// The branch hints in this file reproduce devkitPPC's block ordering. The
+// probabilities are code generation choices, not measured user behaviour.
 void boot_menu(void) {
+    int sel = 0;
     dvd_bootloader_status_ext(&boot_entries);
 
     int n = 0;
     for (int i = 0; i < 8; i++) {
-        if (boot_entries.names[i][0] == 0)
+        if (__builtin_expect_with_probability(boot_entries.names[i][0] == 0, 1, 0.7))
             continue;
         strncpy(menu_items[n].text, boot_entries.names[i], 255);
         menu_items[n].action = boot_entry;
@@ -99,21 +91,20 @@ void boot_menu(void) {
     strcpy(menu_items[n].text, "  Back");
 
     int count = n + 1;
-    int sel = 0;
     bool armed = false;
     while (1) {
         PAD_ScanPads();
         u32 down = PAD_ButtonsDown(0);
         set_clear_color(255, 255, 255);
         frame_begin();
-        draw_texture(40, 30, logo);
+        draw_texture(40, 30, logo_texture);
 
         char version[20] = { 0 };
         int len = format_version(version);
         int width = len * char_width;
 
         char line[40];
-        for (int i = 0; i <= n; i++) {
+        for (int i = 0; i < count; i++) {
             memset(line, 0, sizeof(line));
             if (i < n) {
                 int name_len = strlen(boot_entries.names[i]);
@@ -153,13 +144,6 @@ void boot_menu(void) {
     }
     frame_end();
 }
-#else
-ASM_BODY void boot_menu(void) {
-    asm(".include \"boot_menu.inc\"");
-    __builtin_unreachable();
-}
-#endif
-
 
 int log_printf(const char *fmt, ...) {
     u32 level = IRQ_Disable();
@@ -251,7 +235,6 @@ int load_dol(DOLHEADER *hdr, int from_flash, u32 fd) {
     return 1;
 }
 
-
 static u64 now_ms(void) {
     return gettime() / 40500;
 }
@@ -263,7 +246,6 @@ static int open_dol(u32 fd, int from_flash) {
     return load_dol((DOLHEADER *)dol_hdr, from_flash, dol_fd);
 }
 
-#ifdef NONMATCHING
 int boot_main_app(const char *flash_path) {
     GCN_ALIGNED(file_status_t) status;
     char path[256];
@@ -274,7 +256,7 @@ int boot_main_app(const char *flash_path) {
         log_printf("reading Flash %s\n", flash_path);
         dvd_custom_open_flash(flash_path, 0, 4);
         dvd_custom_status(&status);
-        if (status.result == 0 && status.fd != 0)
+        if (status.result == 0 && __builtin_expect(status.fd != 0, 0))
             return open_dol(status.fd, 1);
         snprintf(fw_status.status_text, 64, "Could not load requested %s", path);
         strcpy(fw_status.status_sub, "Please reboot or update firmware");
@@ -295,12 +277,6 @@ int boot_main_app(const char *flash_path) {
     strcpy(fw_status.status_sub, "Please provide a boot.dol or update firmware");
     return 2;
 }
-#else
-ASM_BODY int boot_main_app(const char *flash_path) {
-    asm(".include \"boot_main_app.inc\"");
-    __builtin_unreachable();
-}
-#endif
 
 void step_state(const char *flash_path) {
     switch (state) {
@@ -394,7 +370,7 @@ void gfx_init(void) {
     if (rmode->viTVMode & VI_NON_INTERLACE)
         VIDEO_WaitVSync();
     TPL_OpenTPLFromMemory(&tpl, logo_tpl, 0x5f40);
-    logo = texture_load(&tpl, 0);
+    logo_texture = texture_load(&tpl, 0);
     TPLFile tpl2;
     TPL_OpenTPLFromMemory(&tpl2, font_tpl, 0xf040);
     font = texture_load(&tpl2, 0);
@@ -433,34 +409,34 @@ void status_screen(const char *flash_path) {
         case 0:
             set_clear_color(255, 255, 255);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "%s", fw_status.status_text);
             draw_progress();
             break;
         case 1:
             set_clear_color(255, 255, 255);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "FlippyDrive reboot...");
             break;
         case 2:
             set_clear_color(255, 255, 255);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "Firmware is booting... (%5ums)",
                        (u32)(now_ms() - start_time));
             break;
         case 3:
             set_clear_color(90, 201, 244);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "NETWORK LOADING...");
             draw_textf(150, 216, font, 0xff, 1.0f, fw_status.status_text);
             break;
         case 4:
             set_clear_color(235, 130, 130);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "Network boot failed");
             draw_textf(150, 216, font, 0xff, 1.0f, fw_status.status_text);
             draw_textf(150, 236, font, 0xff, 1.0f, fw_status.status_sub);
@@ -471,7 +447,7 @@ void status_screen(const char *flash_path) {
         case 6:
             set_clear_color(235, 130, 130);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "Main app failed to boot");
             draw_textf(150, 216, font, 0xff, 1.0f, fw_status.status_text);
             draw_textf(150, 236, font, 0xff, 1.0f, fw_status.status_sub);
@@ -479,7 +455,7 @@ void status_screen(const char *flash_path) {
         case 7:
             set_clear_color(51, 204, 51);
             frame_begin();
-            draw_texture(40, 30, logo);
+            draw_texture(40, 30, logo_texture);
             draw_textf(150, 196, font, 0xff, 1.0f, "Recovery complete!");
             draw_textf(150, 216, font, 0xff, 1.0f, "Press START to continue");
             break;
@@ -509,14 +485,14 @@ void start_firmware(const char *flash_path) {
     status_screen(flash_path);
 }
 
-ASM_REF static void boot_entry(void) {
+static void boot_entry(void) {
     char path[41];
     memset(path, 0, sizeof(path));
     snprintf(path, sizeof(path), "/%s", selected_item->text);
     start_firmware(path);
 }
 
-ASM_REF void exit_menu(void) {
+void exit_menu(void) {
     start_firmware(NULL);
 }
 
@@ -534,7 +510,6 @@ void recovery(void) {
     status_screen(NULL);
 }
 
-#ifdef NONMATCHING
 void main_menu(void) {
     if (!video_ready)
         gfx_init();
@@ -544,7 +519,7 @@ void main_menu(void) {
         u32 down = PAD_ButtonsDown(0);
         set_clear_color(255, 255, 255);
         frame_begin();
-        draw_texture(40, 30, logo);
+        draw_texture(40, 30, logo_texture);
         char version[20] = { 0 };
         int len = format_version(version);
         int width = len * char_width;
@@ -566,14 +541,7 @@ void main_menu(void) {
         frame_end();
     }
 }
-#else
-ASM_BODY void main_menu(void) {
-    asm(".include \"main_menu.inc\"");
-    __builtin_unreachable();
-}
-#endif
 
-#ifdef NONMATCHING
 int main(void) {
     PAD_Init();
     PAD_ScanPads();
@@ -599,18 +567,11 @@ int main(void) {
         if (down & PAD_BUTTON_X) {
             ignore_config = 1;
             main_menu();
-        } else if (down & (PAD_BUTTON_LEFT | PAD_TRIGGER_L))
+        } else if (__builtin_expect((down & (PAD_BUTTON_LEFT | PAD_TRIGGER_L)) != 0, 0))
             bypass();
-        else if (down & (PAD_BUTTON_RIGHT | PAD_TRIGGER_R))
+        else if (__builtin_expect_with_probability(
+                     (down & (PAD_BUTTON_RIGHT | PAD_TRIGGER_R)) != 0, 1, 0.04))
             enhanced_bypass();
     }
     start_firmware(NULL);
 }
-#else
-// Not named main in C: GCC would add the call to __eabi that the body already makes.
-int main_body(void) __asm__("main");
-ASM_BODY int main_body(void) {
-    asm(".include \"main.inc\"");
-    __builtin_unreachable();
-}
-#endif
