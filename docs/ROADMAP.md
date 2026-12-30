@@ -19,8 +19,9 @@ All 25 entries are relocations to offsets within `cmd_ipc`. The verifier
 uses the function start and object addends to locate the table, then checks
 the linked bytes. All 183 strings in the merged pool at `0x10092d60` and both
 sets of PIO programs match. [The ARM test suite](../main-ode/tests/README.md)
-executes both the rebuilt code and the release. Separate tests check
-the file API and ADPCM decoder against independent models.
+runs byte-identical code on both sides for this release. Its comparisons
+help detect regressions after edits. Separate tests check the file API
+and ADPCM decoder against independent models.
 
 A function is complete when the linked section and its relocation targets
 match, including padding. A full ordinary image match also requires the

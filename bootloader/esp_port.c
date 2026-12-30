@@ -1,5 +1,5 @@
 // esp-serial-flasher port layer and the ESP32 update calls built on it (originals at
-// 0x2000968c-0x2000998e). The ESP32's EN and GPIO0 are on the I/O expander. Names are ours.
+// 0x200096a0-0x2000998e). The ESP32's EN and GPIO0 are on the I/O expander. Names are ours.
 #include <stdio.h>
 #include <string.h>
 #include "pico/stdlib.h"

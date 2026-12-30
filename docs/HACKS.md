@@ -107,6 +107,13 @@ routines. The three encrypted package entries are copied unchanged.
 
 ## GameCube and data
 
+- The [boot menu](../gamecube/payload/source/main.c) uses explicit
+  branch probabilities to reproduce the compiler's basic block order.
+  They do not describe how often players choose those actions. The name
+  `logo_texture` affects GCC's choice of spill slots in `main_menu`.
+  If you change either detail, compare `payload.dol` before checking the
+  gzip member, the disc and the bootloader that embed it.
+
 - [The disc loader's `memset`](../gamecube/stub/source/memset.c) at
   `0x81101478` is a C reconstruction of the newlib implementation. Its
   384 bytes match `libc.a(libc_a-memset.o)` in devkitPPC r47.1. It uses

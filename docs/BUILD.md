@@ -227,8 +227,9 @@ python3 tools/equiv.py --md
 artwork, title list, project sources and third-party dependencies. It can
 run without the original DOLs. See `--help` for an external input directory
 and `--no-verify` for intentionally edited assets. For information on the
-release-specific compiler settings see [the boot menu](../gamecube/payload/),
-[backup](../gamecube/backup/) and [remote](../gamecube/remote/).
+release-specific compiler settings see the [boot menu build rules](../gamecube/payload/Makefile),
+[menu matching notes](HACKS.md#gamecube-and-data), [backup](../gamecube/backup/)
+and [remote](../gamecube/remote/).
 
 The regular CMake build writes `~/fd-build/fw/{bootloader,main-ode}/`.
 The checker copies the ELF, map and binary for each image into

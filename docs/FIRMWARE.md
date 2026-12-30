@@ -121,13 +121,13 @@ deciding what to change in a separate, nonmatching build.
 
 | Path | Observed behavior |
 |---|---|
-| [Bootloader installer](../bootloader/fs.c) | The first image-header read passes a null byte-count pointer to FatFs, which writes through that argument. The installer ignores the RP2040 programming return value, so a completion message alone cannot confirm success. |
+| [Bootloader installer](../bootloader/fs.c) | Each image-header read in the install loop passes a null byte-count pointer to FatFs, which writes through that argument. The installer ignores the RP2040 programming return value, so a completion message alone cannot confirm success. |
 | [Local file streaming](../main-ode/drive_file.c) | A failed file read exits before the normal DMA cleanup. |
 | [File requests](../main-ode/fileapi.c) | A failed link transmission can return without filling in the reply for the caller. |
 | [Status and configuration](../main-ode/ipc.c) | The flash status path fills only part of its reply. The configuration path rounds the read length up to four bytes and does not append a string terminator before parsing. |
 | [Boot menu](../gamecube/payload/source/main.c) | If a requested flash file fails to open, the message uses the empty local path buffer. |
 | [Disc backup](../gamecube/backup/README.md) | The rename request drops the old path and puts the new name in the first entry. The worker also has unusual error handling for read and write failures. |
-| [Return stub](../gamecube/stub-bin/README.md) | The second reset write uses the value passed through register `r3`. |
+| [Return stub](../gamecube/stub-bin/start.S) | The second reset write uses the value left in register `r3` after `_memset`. |
 
 ## Checking behavior
 
