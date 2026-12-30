@@ -5,11 +5,10 @@
 #include "pico/stdlib.h"
 #include "hardware/uart.h"
 #include "hardware/gpio.h"
-#include "esp_loader.h"
+#include "esp_port.h"
 #include "serial_io.h"
 #include "bootloader.h"
 
-void expander_set(uint8_t pin, bool on);
 esp_loader_error_t loader_sync_cmd(void);
 
 typedef struct {
@@ -91,27 +90,17 @@ uint32_t loader_port_remaining_time(void)
     return remaining > 0 ? remaining : 0;
 }
 
-void loader_port_debug_print(const char *str)
-{
-    printf("DEBUG: %s\n", str);
-}
-
-// Inlined into connect_to_target; the image has no separate copy.
-esp_loader_error_t loader_port_change_baudrate(uint32_t baudrate)
-{
-    uint current = uart_set_baudrate(uart0, baudrate);
-    if (current != baudrate) {
-        printf("current_baud = %d\n", current);
-        return ESP_LOADER_ERROR_FAIL;
-    }
-    return ESP_LOADER_SUCCESS;
-}
+// Connection defaults at 0x200193e4 precede the pin configuration at 0x200193ec.
+// GCC materializes the local copy with immediates, but the pool is still present.
+#define CONNECT_DEFAULTS { .sync_timeout = 10, .trials = 20 }
+static const esp_loader_connect_args_t connect_defaults
+    __attribute__((used, section(".rodata"))) = CONNECT_DEFAULTS;
 
 esp_loader_error_t connect_to_target(uint32_t higher_baudrate)
 {
     esp_port_config_t config = {uart0, 16, 17, 18, 19, 5, 0};
     esp_port_init(&config);
-    esp_loader_connect_args_t connect_config = {.sync_timeout = 10, .trials = 20};
+    esp_loader_connect_args_t connect_config = CONNECT_DEFAULTS;
     esp_loader_error_t err = esp_loader_connect(&connect_config);
     if (unlikely(err != ESP_LOADER_SUCCESS)) {
         printf("Cannot connect to target. Error: %u\n", err);
@@ -137,7 +126,23 @@ esp_loader_error_t connect_to_target(uint32_t higher_baudrate)
     return ESP_LOADER_SUCCESS;
 }
 
-esp_loader_error_t esp_flash_start(uint32_t addr, uint32_t len, uint32_t block)
+void loader_port_debug_print(const char *str)
+{
+    printf("DEBUG: %s\n", str);
+}
+
+// Inlined into connect_to_target; the image has no separate copy.
+esp_loader_error_t loader_port_change_baudrate(uint32_t baudrate)
+{
+    uint current = uart_set_baudrate(uart0, baudrate);
+    if (current != baudrate) {
+        printf("current_baud = %d\n", current);
+        return ESP_LOADER_ERROR_FAIL;
+    }
+    return ESP_LOADER_SUCCESS;
+}
+
+int esp_flash_start(uint32_t addr, uint32_t len, uint32_t block)
 {
     printf("Erasing flash (this may take a while)...\n");
     esp_loader_error_t err = esp_loader_flash_start(addr, len, block);
@@ -146,7 +151,7 @@ esp_loader_error_t esp_flash_start(uint32_t addr, uint32_t len, uint32_t block)
     return err;
 }
 
-esp_loader_error_t esp_flash_write(uint32_t addr, void *data, uint32_t len)
+int esp_flash_write(uint32_t addr, void *data, uint32_t len)
 {
     esp_loader_error_t err = esp_loader_flash_write(data, len);
     if (err != ESP_LOADER_SUCCESS)

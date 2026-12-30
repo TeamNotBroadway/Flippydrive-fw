@@ -1,27 +1,36 @@
-# RP2040 pin use (main-ode)
+# RP2040 pin use in 1.4.6
 
-From main-ode's GPIO setup (`main` 0x10080424, bus release 0x100801e8) and its PIO programs
-(structs at 0x10093cf8-0x10093d94). Signal names are inferred from what the programs do and
-the GameCube drive interface's signal set; none is labelled in the firmware. "Confirmed"
-means a PIO program or register write shows the role directly.
+These assignments describe what the recovered code programs on the RP2040.
+They are inferred from the firmware and have not been checked on a board.
+The [main-ODE startup code](../main-ode/main.c) sets the initial functions
+and directions. Bus release and reinitialization change several of them.
 
-| GPIO | Setup | Role | Basis |
-|---|---|---|---|
-| 0-7 | PIO0; pads pull-up + pull-down (keeper), Schmitt, fast slew | DI data DID0-7 | confirmed: `in pins 8` / `out pins 8` in the DI programs |
-| 25 | input | DIHSTRB (host strobe) | confirmed: command bytes latched on its rising edge |
-| 27 | input, falling-edge IRQ | DIDIR (direction) | command receive waits for it low, reply for it high |
-| 26 | input, pull-up | DIRST (reset) | every DI program first waits for it high |
-| 28 | output high, switched to PIO0 during replies | DIDSTRB (drive strobe) | inferred: driven idle-high by SIO, handed to PIO for transfers |
-| 29 | output low | DICOVER or DIERRB | inferred only |
-| 21 | input (released) | DIBRK or DIERRB | inferred only; firmware logs "BRK received" |
-| 22 | input | AISLR (audio L/R clock) | confirmed: `ai_program` (PIO1) syncs on its edges, 32 bits per frame |
-| 24 | input | AISCLK (audio bit clock) | confirmed: one `out pins 1` per edge |
-| 23 | output low | AISD (audio data), probably | `ai_program`'s out pin is set in its SM config, not yet read |
-| 12-15 | PIO1 | 4-bit link data | confirmed: `qspi_in/out_program` (`out_base 12`, count 4) |
-| 16 | input | link clock | confirmed: QSPI programs clock on it |
-| 17 | input, pull-up | link select | confirmed: QSPI programs wait for it low |
-| 18, 19 | I2C1 SDA/SCL, pull-ups | I2C | `gpio_set_function(18/19, GPIO_FUNC_I2C)` |
-| 20 | output high | unknown | |
+| GPIO | Main-ODE behavior | Source evidence |
+|---|---|---|
+| 0–7 | Bidirectional eight-bit disc interface (DI). Two state machines control the direction of four pins each. | [DI setup](../main-ode/di_init.c) and [PIO](../common/di.pio) |
+| 12–15 | Four QSPI data lines on PIO1. On its first transmission the sender temporarily uses GPIO 13 as UART0 RX to wait for the ESP readiness byte `e`. | [QSPI driver](../main-ode/qspi.c) and [PIO](../common/qspi.pio) |
+| 16 | QSPI clock input | [QSPI PIO](../common/qspi.pio) waits on both levels |
+| 17 | Active-low QSPI select input with pull-up | All three QSPI programs wait for a low select |
+| 18, 19 | I²C1 SDA and SCL with pull-ups at 400 kHz | [Startup](../main-ode/main.c) and [port expander at 0x20](../main-ode/ioexp.c) |
+| 20 | Output, high at rest. The RP2040 drives it low after arming QSPI DMA, waits for GPIO 17 low, then drives it high. | [Transmit, receive and abort](../main-ode/qspi.c) |
+| 21 | DI break. On a rising edge the IRQ handler drives it low for 50 ms before releasing it. | [Interrupt handler](../main-ode/drive_irq.c) logs `BRK received` |
+| 22 | Audio left/right clock input | [Audio PIO](../main-ode/ai.pio) synchronizes each 32-bit word |
+| 23 | SIO output low when the bus is active, input on release. External signal unknown. | [Bus initialization and release](../main-ode/main.c) |
+| 24 | Audio bit clock input | [Audio PIO](../main-ode/ai.pio) shifts one bit per cycle |
+| 25 | DI host strobe input | [DI PIO](../common/di.pio) and [bypass](../main-ode/bypass.pio) sample command bytes on rising edges |
+| 26 | DI reset input with pull-up | [Reset handler](../main-ode/drive_irq.c) stops audio and restarts DI when low |
+| 27 | DI direction input | The [DI state machines](../common/di.pio) receive commands when low and reply when high |
+| 28 | DI drive strobe. Idle high under SIO, then controlled by the side-set bit on PIO0. | [DI setup](../main-ode/di_init.c) and [helpers](../main-ode/di_internal.h) |
+| 29 | Audio data output. Initialized low and switched to PIO1 when streaming starts. | [cmd_audio_stream](../main-ode/audio.c) selects GPIO 29 for the single output bit of `ai_program` |
 
-The QSPI link is probably the ESP32 (it is not on the DI bus and the bootloader talks to the
-ESP32); unverified.
+## Switching functions
+
+The [bootloader updater](../bootloader/esp_port.c) also uses GPIO 16 and
+17 as UART0 TX and RX during ESP updates. The [bootloader QSPI driver](../bootloader/qspi.c)
+uses the same PIO programs as main-ODE. The [expander](../bootloader/expander.c)
+has its own pin numbering, separate from the RP2040 GPIO numbers.
+
+The [source index](BUILD.md#source-index) lists `main` at `0x10080424`,
+`di_setup_hardware` at `0x10080cac`, `di_gpio_irq_cb` at `0x200005e4`,
+`qspi_tx_data` at `0x20003a04` and `cmd_audio_stream` at `0x20004230` in
+main-ODE.

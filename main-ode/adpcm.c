@@ -8,7 +8,7 @@
 int32_t pcm_hist_l[2];
 int32_t pcm_hist_r[2];
 
-void adpcm_reset(void)
+void gc_adpcm_reset(void)
 {
     pcm_hist_l[0] = 0;
     pcm_hist_l[1] = 0;
@@ -31,7 +31,8 @@ static inline int16_t adpcm_sample(int bits, int scale, int filter, int32_t *his
     if (h < -0x200000)
         h = -0x200000;
     int32_t prev = hist[0];
-    int32_t cur = h + (((int16_t)(bits << 12) >> scale) << 6);
+    int32_t cur = ((int16_t)(bits << 12) >> scale) * 64;
+    cur += h;
     hist[1] = prev;
     hist[0] = cur;
     cur >>= 6;

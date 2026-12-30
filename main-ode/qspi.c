@@ -20,21 +20,10 @@ uint sm_qspi_in_offset;
 uint sm_qspi_out;
 uint sm_qspi_out_status;
 uint sm_qspi_in;
-// RAM-resident functions of main-ode, second range: audio buffer state, ESP DMA transfers. Names are ours.
 
-extern volatile uint8_t buf_state[9];
-extern critical_section_t aud_section;
-
-extern mutex_t link_mutex, qspi_flash_mutex;
-extern struct esp_rx_buf esp_rx;
-extern uint sm_qspi_out, sm_qspi_out_status, sm_qspi_in;
-extern uint sm_qspi_out_offset, sm_qspi_out_status_offset, sm_qspi_in_offset;
 extern uint32_t qspi_dma_ch;
 extern volatile uint32_t read_remaining;
 extern bool esp_booted;
-
-void qspi_init(void);
-void __not_in_flash_func(esp_dma_wait)(void);
 
 void qspi_init(void)
 {
@@ -99,7 +88,7 @@ void __not_in_flash_func(qspi_reset_sms)(void)
 }
 
 // Discard whatever the ESP still has queued for the current transfer.
-void __not_in_flash_func(esp_drain)(void)
+void __not_in_flash_func(qspi_abort_rx)(void)
 {
     if (read_remaining == 0)
         return;
@@ -136,7 +125,7 @@ void __not_in_flash_func(esp_dma_wait)(void)
 }
 
 // Receive len bytes (clamped to 0x4000) from the ESP over PIO1 RX into dst.
-void __not_in_flash_func(esp_dma_read)(void *dst, uint32_t len, uint32_t *done, int async)
+void __not_in_flash_func(qspi_rx_data)(void *dst, uint32_t len, uint32_t *done, int async)
 {
     int ch = dma_claim_unused_channel(true);
     qspi_dma_ch = ch;
@@ -161,18 +150,17 @@ void __not_in_flash_func(esp_dma_read)(void *dst, uint32_t len, uint32_t *done, 
 
 // Send len bytes to the ESP over PIO1 TX. Returns 1 on timeout. If cont is nonzero the receive
 // side is left armed for cont bytes, otherwise the state machines are reset.
-int __not_in_flash_func(qspi_send)(const void *src, uint32_t len, uint32_t cont)
+int __not_in_flash_func(qspi_tx_data)(const void *src, uint32_t len, uint32_t cont)
 {
-    uint32_t words = len + 3;
+    uint32_t len_plus_3 = len + 3;
     pio_sm_set_enabled(pio1, sm_qspi_in, false);
     pio_sm_set_consecutive_pindirs(pio1, sm_qspi_out, 12, 4, true);
     uint ssm = sm_qspi_out_status;
-    uint32_t xfer = (words & ~3u) * 2 - 1;
-    while (pio_sm_is_tx_fifo_full(pio1, ssm))
-        ;
-    pio_sm_put(pio1, ssm, xfer);
-    pio_sm_exec_wait_blocking(pio1, ssm, 0x80a0);
-    pio_sm_exec_wait_blocking(pio1, ssm, 0xa027);
+    // Two nibbles per byte, rounded up to a whole DMA word. JMP X-- counts through zero.
+    uint32_t xfer = (len_plus_3 & ~3u) * 2 - 1;
+    pio_sm_put_blocking(pio1, ssm, xfer);
+    pio_sm_exec_wait_blocking(pio1, ssm, pio_encode_pull(false, true));
+    pio_sm_exec_wait_blocking(pio1, ssm, pio_encode_mov(pio_x, pio_osr));
     pio_set_sm_mask_enabled(pio1, 1u << sm_qspi_out, true);
     pio_set_sm_mask_enabled(pio1, 1u << ssm, true);
     int ch = dma_claim_unused_channel(true);
@@ -181,8 +169,8 @@ int __not_in_flash_func(qspi_send)(const void *src, uint32_t len, uint32_t cont)
     channel_config_set_dreq(&c, pio_get_dreq(pio1, sm_qspi_out, true));
     channel_config_set_bswap(&c, true);
     channel_config_set_high_priority(&c, true);
-    dma_channel_configure(ch, &c, &pio1->txf[sm_qspi_out], src, words >> 2, true);
-    if ((!esp_booted)) {
+    dma_channel_configure(ch, &c, &pio1->txf[sm_qspi_out], src, len_plus_3 >> 2, true);
+    if (!esp_booted) {
         uart_init(uart0, 115200);
         gpio_set_function(13, GPIO_FUNC_UART);
         uart_set_hw_flow(uart0, false, false);
@@ -192,9 +180,7 @@ int __not_in_flash_func(qspi_send)(const void *src, uint32_t len, uint32_t cont)
         do {
             while (!uart_is_readable(uart0))
                 ;
-            while (!uart_is_readable(uart0))
-                ;
-        } while ((uart0_hw->dr & 0xff) != 'e');
+        } while (uart_getc(uart0) != 'e');
         puts("ESP is ready");
         gpio_set_function(13, GPIO_FUNC_PIO1);
         esp_booted = true;
@@ -203,9 +189,9 @@ int __not_in_flash_func(qspi_send)(const void *src, uint32_t len, uint32_t cont)
     while (gpio_get(17))
         ;
     gpio_put(20, 1);
-    uint64_t t0 = time_us_64();
+    absolute_time_t t0 = get_absolute_time();
     while (pio_sm_is_rx_fifo_empty(pio1, sm_qspi_out_status)) {
-        if (((int64_t)(time_us_64() - t0) > 0x3d0ce7)) {
+        if (absolute_time_diff_us(t0, get_absolute_time()) > 0x3d0ce7) {
             puts("QSPI timeout!");
             dma_channel_cleanup(ch);
             dma_channel_unclaim(ch);
@@ -217,13 +203,13 @@ int __not_in_flash_func(qspi_send)(const void *src, uint32_t len, uint32_t cont)
     dma_channel_cleanup(ch);
     dma_channel_unclaim(ch);
     read_remaining = cont;
-    if (__builtin_expect(cont == 0, 0)) {
-        qspi_reset_sms();
-    } else {
+    if (cont != 0) {
         pio_sm_set_enabled(pio1, sm_qspi_out, false);
         pio_sm_set_enabled(pio1, sm_qspi_out_status, false);
         pio_sm_set_consecutive_pindirs(pio1, sm_qspi_in, 12, 4, false);
         pio_sm_set_enabled(pio1, sm_qspi_in, true);
+    } else {
+        qspi_reset_sms();
     }
     return 0;
 }

@@ -1,4 +1,7 @@
-add_executable(flippydrive-bootloader main.c boot.c launch.c fs.c update.c expander.c di.c app_d.c flash_blob.S)
+add_executable(flippydrive-bootloader main.c boot.c launch.c fs.c update.c expander.c
+    di.c app_d.c qspi.c flash_blob.S)
+# Keep the DI command handlers and their strings ahead of the GPIO callback.
+set_source_files_properties(app_d.c PROPERTIES COMPILE_OPTIONS "-fno-toplevel-reorder")
 # The esp-serial-flasher port layer: its object follows sysclk.c's, ahead of the library's own.
 add_library(fd_esp_port INTERFACE)
 target_sources(fd_esp_port INTERFACE ${CMAKE_CURRENT_LIST_DIR}/esp_port.c)
@@ -16,6 +19,9 @@ if(FD_ESP_EXTRACT)
     target_compile_definitions(flippydrive-bootloader PRIVATE FD_ESP_EXTRACT)
 endif()
 target_link_libraries(flippydrive-bootloader pico_stdlib pico_multicore hardware_dma hardware_pio hardware_i2c hardware_flash fd_sysclk fd_esp_port esp_serial_flasher fatfs)
+pico_generate_pio_header(flippydrive-bootloader
+    ${CMAKE_SOURCE_DIR}/common/di.pio
+    ${CMAKE_SOURCE_DIR}/common/qspi.pio)
 pico_set_binary_type(flippydrive-bootloader copy_to_ram)
 pico_set_linker_script(flippydrive-bootloader ${CMAKE_CURRENT_SOURCE_DIR}/memmap_bootloader.ld)
 pico_set_program_name(flippydrive-bootloader flippydrive-bootloader)

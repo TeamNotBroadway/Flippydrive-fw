@@ -1,0 +1,17 @@
+; In bypass mode, observe each 12-byte host command without driving the bus.
+.program bypass
+.define DIHSTRB 25
+.define DIRST 26
+.define DIDIR 27
+
+.wrap_target
+    set x, 11
+    wait 1 gpio DIRST
+    wait 0 gpio DIDIR
+receive:
+    wait 0 gpio DIHSTRB
+    wait 1 gpio DIHSTRB
+    in pins, 8
+    jmp x-- receive
+    wait 1 gpio DIDIR
+.wrap

@@ -3,6 +3,13 @@ include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 project(flippydrive C CXX ASM)
 pico_sdk_init()
 
+if(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU" OR NOT CMAKE_C_COMPILER_VERSION VERSION_EQUAL "14.2.0")
+    message(WARNING "The 1.4.6 comparison uses Arm GCC 14.2.0. See docs/BUILD.md.")
+endif()
+if(NOT PICO_SDK_VERSION_STRING VERSION_EQUAL "2.1.1")
+    message(WARNING "The 1.4.6 comparison uses Pico SDK 2.1.1. See docs/BUILD.md.")
+endif()
+
 set(FD_VERSION 0.4.1)
 
 # SDK settings that differ from PICO_BOARD=pico, read from the images: flash_range_erase/

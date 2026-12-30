@@ -1,4 +1,4 @@
-// Bootloader DI command handlers, DI GPIO IRQ, core 1 entry, ESP QSPI transfers. Names are ours.
+// Bootloader DI command handlers, DI GPIO IRQ, core 1 entry. Names are ours.
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -6,11 +6,12 @@
 #include "pico/multicore.h"
 #include "pico/flash.h"
 #include "hardware/pio.h"
-#include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/structs/busctrl.h"
 #include "bootloader.h"
+#include "di.h"
+#include "di.pio.h"
 
 #define DI_PIN_DSTRB 28
 #define DI_PIN_DIR 27
@@ -19,8 +20,8 @@
 
 uint sm_di;
 uint sm_di_offset;
-extern const struct pio_program di_program;
-extern const struct pio_program di_dir_program;
+extern const struct pio_program boot_di_program;
+extern const struct pio_program boot_di_dir_program;
 extern const uint8_t gc_disc[];
 extern const uint32_t gc_disc_size;
 volatile uint8_t boot_update_request;
@@ -29,19 +30,8 @@ volatile uint8_t boot_esp_ready;
 volatile uint8_t force_update;
 volatile uint8_t restore_factory;
 uint32_t bus_pin_table;
-extern uint sm_qspi_in, sm_qspi_out, sm_qspi_out_status;
-extern uint sm_qspi_in_offset, sm_qspi_out_offset, sm_qspi_out_status_offset;
-uint32_t esp_dma_ch;
-uint32_t read_remaining;
 
-void expander_set(uint pin, bool on);
-void di_dir_sm_init(uint sm, uint offset, uint pin);
-int di_dispatch(uint32_t a, uint32_t b, uint32_t c);
-void bypass_pins_init(void);
-void di_gpio_irq(uint gpio, uint32_t events);
-void qspi_reset_sms(void);
-
-int __not_in_flash_func(cmd_fd_status)(void)
+int __not_in_flash_func(cmd_fd_status)(uint32_t a, uint32_t b, uint32_t c)
 {
     const uint32_t *p = (const uint32_t *)&fd_status;
     for (int i = 0; i < (int)(sizeof fd_status / 4); i++)
@@ -49,14 +39,14 @@ int __not_in_flash_func(cmd_fd_status)(void)
     return 0;
 }
 
-int __not_in_flash_func(cmd_request_error)(void)
+int __not_in_flash_func(cmd_request_error)(uint32_t a, uint32_t b, uint32_t c)
 {
     pio_sm_put_blocking(pio0, sm_di, 0);
     cdc_printf("DI ERROR_STATUS\n");
     return 0;
 }
 
-int __not_in_flash_func(cmd_motor_stop)(void)
+int __not_in_flash_func(cmd_motor_stop)(uint32_t a, uint32_t b, uint32_t c)
 {
     pio_sm_put_blocking(pio0, sm_di, 0);
     cdc_printf("DI MOTOR_STOP\n");
@@ -79,10 +69,10 @@ int __not_in_flash_func(cmd_read)(uint32_t a, uint32_t offset, uint32_t len)
     return 0;
 }
 
-int __not_in_flash_func(cmd_dol_list)(void)
+int __not_in_flash_func(cmd_dol_list)(uint32_t a, uint32_t b, uint32_t c)
 {
     const uint32_t *p = (const uint32_t *)&dol_list;
-    for (int i = 0; i < 88; i++)
+    for (unsigned i = 0; i < sizeof dol_list / sizeof *p; i++)
         pio_sm_put_blocking(pio0, sm_di, p[i]);
     for (int i = 0; i < 8; i++)
         cdc_printf("DI FIRMWARE_DOL_LIST %s\n", dol_list.name[i]);
@@ -90,7 +80,7 @@ int __not_in_flash_func(cmd_dol_list)(void)
     return 0;
 }
 
-int __not_in_flash_func(cmd_seek)(uint32_t a, uint32_t offset)
+int __not_in_flash_func(cmd_seek)(uint32_t a, uint32_t offset, uint32_t len)
 {
     cdc_printf("DI SEEK 0x%08X\n", offset << 2);
     pio_sm_put_blocking(pio0, sm_di, 0);
@@ -192,7 +182,7 @@ __attribute__((noinline)) void __not_in_flash_func(di_sm_stop)(void)
 }
 
 // Hand the bus to the pass-through pin setup; does not return.
-int __not_in_flash_func(bypass_enter)(void)
+int __not_in_flash_func(bypass_enter)(uint32_t a, uint32_t b, uint32_t c)
 {
     pio_sm_put_blocking(pio0, sm_di, 0);
     cdc_printf("DI Entering Bypass\n");
@@ -204,14 +194,6 @@ int __not_in_flash_func(bypass_enter)(void)
     bypass_pins_init();
     for (;;)
         ;
-}
-
-static inline pio_sm_config di_program_get_default_config(uint offset)
-{
-    pio_sm_config c = pio_get_default_sm_config();
-    sm_config_set_wrap(&c, offset, offset + 21);
-    sm_config_set_sideset(&c, 1, false, false);
-    return c;
 }
 
 static inline void di_program_init(PIO pio, uint sm, uint offset)
@@ -240,10 +222,10 @@ void __not_in_flash_func(core1_entry)(void)
     gpio_set_irq_callback(di_gpio_irq);
     irq_set_enabled(IO_IRQ_BANK0, true);
     busctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_R_BITS | BUSCTRL_BUS_PRIORITY_DMA_W_BITS;
-    uint dir_off = pio_add_program(pio0, &di_dir_program);
+    uint dir_off = pio_add_program(pio0, &boot_di_dir_program);
     uint dir_sm_lo = pio_claim_unused_sm(pio0, true);
     uint dir_sm_hi = pio_claim_unused_sm(pio0, true);
-    sm_di_offset = pio_add_program(pio0, &di_program);
+    sm_di_offset = pio_add_program(pio0, &boot_di_program);
     sm_di = pio_claim_unused_sm(pio0, true);
     cdc_printf("DI dir_ctl_program 1 offset %d\n", dir_off);
     cdc_printf("DI dir_ctl_program 2 offset %d\n", dir_off);
@@ -269,96 +251,4 @@ void __not_in_flash_func(core1_entry)(void)
             cdc_printf("DI !!!UNHANDLED CMD %02X!!!\n", a >> 24);
         }
     }
-}
-
-// Stop, flush and restart the three QSPI state machines at their program starts.
-void __not_in_flash_func(qspi_reset_sms)(void)
-{
-    pio_sm_set_enabled(pio1, sm_qspi_out, false);
-    pio_sm_set_enabled(pio1, sm_qspi_out_status, false);
-    pio_sm_set_enabled(pio1, sm_qspi_in, false);
-    pio_sm_clear_fifos(pio1, sm_qspi_out);
-    pio_sm_clear_fifos(pio1, sm_qspi_out_status);
-    pio_sm_clear_fifos(pio1, sm_qspi_in);
-    pio_sm_restart(pio1, sm_qspi_out);
-    pio_sm_restart(pio1, sm_qspi_out_status);
-    pio_sm_restart(pio1, sm_qspi_in);
-    pio_sm_exec_wait_blocking(pio1, sm_qspi_out, pio_encode_jmp(sm_qspi_out_offset));
-    pio_sm_exec_wait_blocking(pio1, sm_qspi_out_status, pio_encode_jmp(sm_qspi_out_status_offset));
-    pio_sm_exec_wait_blocking(pio1, sm_qspi_in, pio_encode_jmp(sm_qspi_in_offset));
-}
-
-// Receive len bytes (clamped to 0x4000) from the ESP over PIO1 RX into dst.
-void __not_in_flash_func(esp_dma_read)(void *dst, uint32_t len, uint32_t *done, int async)
-{
-    int ch = dma_claim_unused_channel(true);
-    esp_dma_ch = ch;
-    dma_channel_config c = dma_channel_get_default_config(ch);
-    channel_config_set_read_increment(&c, false);
-    channel_config_set_write_increment(&c, true);
-    channel_config_set_dreq(&c, pio_get_dreq(pio1, sm_qspi_in, false));
-    channel_config_set_bswap(&c, true);
-    channel_config_set_high_priority(&c, true);
-    if (len > 0x4000)
-        len = 0x4000;
-    *done = len;
-    dma_channel_configure(esp_dma_ch, &c, dst, &pio1->rxf[sm_qspi_in], len >> 2, true);
-    gpio_put(20, 0);
-    while (gpio_get(17))
-        ;
-    gpio_put(20, 1);
-    read_remaining -= len;
-    if (likely(async))
-        return;
-    dma_channel_wait_for_finish_blocking(esp_dma_ch);
-    dma_channel_cleanup(esp_dma_ch);
-    dma_channel_unclaim(esp_dma_ch);
-}
-
-// Send len bytes to the ESP over PIO1 TX. Returns 1 on timeout. If cont is nonzero the receive
-// side is left armed for cont bytes, otherwise the state machines are reset.
-int __not_in_flash_func(qspi_send)(const void *src, uint32_t len, uint32_t cont)
-{
-    pio_sm_set_enabled(pio1, sm_qspi_in, false);
-    pio_sm_set_consecutive_pindirs(pio1, sm_qspi_out, 12, 4, true);
-    pio_sm_put_blocking(pio1, sm_qspi_out_status, len * 2 - 1);
-    pio_sm_exec_wait_blocking(pio1, sm_qspi_out_status, 0x80a0);
-    pio_sm_exec_wait_blocking(pio1, sm_qspi_out_status, 0xa027);
-    pio_set_sm_mask_enabled(pio1, 1u << sm_qspi_out, true);
-    pio_set_sm_mask_enabled(pio1, 1u << sm_qspi_out_status, true);
-    int ch = dma_claim_unused_channel(true);
-    dma_channel_config c = dma_channel_get_default_config(ch);
-    channel_config_set_write_increment(&c, false);
-    channel_config_set_dreq(&c, pio_get_dreq(pio1, sm_qspi_out, true));
-    channel_config_set_bswap(&c, true);
-    channel_config_set_high_priority(&c, true);
-    dma_channel_configure(ch, &c, &pio1->txf[sm_qspi_out], src, len >> 2, true);
-    gpio_put(20, 0);
-    while (gpio_get(17))
-        ;
-    gpio_put(20, 1);
-    absolute_time_t t0 = get_absolute_time();
-    while (pio_sm_is_rx_fifo_empty(pio1, sm_qspi_out_status)) {
-        if (absolute_time_diff_us(t0, get_absolute_time()) > 0x3d0ce7)
-            goto timeout;
-    }
-    (void)pio_sm_get_blocking(pio1, sm_qspi_out_status);
-    dma_channel_cleanup(ch);
-    dma_channel_unclaim(ch);
-    read_remaining = cont;
-    if (cont != 0) {
-        pio_sm_set_enabled(pio1, sm_qspi_out, false);
-        pio_sm_set_enabled(pio1, sm_qspi_out_status, false);
-        pio_sm_set_consecutive_pindirs(pio1, sm_qspi_in, 12, 4, false);
-        pio_sm_set_enabled(pio1, sm_qspi_in, true);
-    } else {
-        qspi_reset_sms();
-    }
-    return 0;
-timeout:
-    puts("QSPI timeout!");
-    dma_channel_cleanup(ch);
-    dma_channel_unclaim(ch);
-    qspi_reset_sms();
-    return 1;
 }

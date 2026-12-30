@@ -1,0 +1,55 @@
+; Two copies of this program switch the data pins between input and output.
+; Each state machine controls one nibble with side-set (GPIO 0-3 or 4-7).
+.program di_dir
+.side_set 4 pindirs
+.define DIRST 26
+.define DIDIR 27
+
+    wait 1 gpio DIRST    side 15
+.wrap_target
+    wait 1 gpio DIDIR    side 0
+    wait 0 gpio DIDIR    side 15
+.wrap
+
+; Drive interface. Side-set drives DIDSTRB (GPIO 28), JMP PIN reads DIHSTRB.
+; The CPU restarts this program with X = byte count - 4 and Y = 2.
+.program di
+.side_set 1
+.define DIHSTRB 25
+.define DIRST 26
+.define DIDIR 27
+
+.wrap_target
+    wait 1 gpio DIRST    side 1
+    wait 0 gpio DIDIR    side 1
+; Capture X+1 bytes, then Y+1 with the drive strobe high.
+receive:
+    wait 0 gpio DIHSTRB  side 0
+    wait 1 gpio DIHSTRB  side 0
+    in pins, 8           side 0
+    jmp x-- receive      side 0
+tail:
+    wait 0 gpio DIHSTRB  side 1
+    wait 1 gpio DIHSTRB  side 1
+    in pins, 8           side 1
+    jmp y-- tail         side 1
+    wait 1 gpio DIDIR    side 1
+
+; Reply in pairs. If DIHSTRB is high at the check, send one more pair
+; and wait for the next low strobe before resuming.
+resume:
+    wait 0 gpio DIHSTRB  side 1
+send_pair:
+    out pins, 8          side 0 [3]
+    set x, 1             side 1 [3]
+    out pins, 8          side 0 [3]
+    nop                  side 1 [1]
+    jmp pin finish_pair  side 1
+    jmp send_pair        side 1
+finish_pair:
+    nop                  side 1
+send_last:
+    out pins, 8          side 0 [3]
+    jmp x-- send_last    side 1 [3]
+    jmp resume           side 1
+.wrap
