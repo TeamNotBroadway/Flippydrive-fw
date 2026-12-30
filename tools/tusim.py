@@ -37,7 +37,7 @@ for tu in part:
         if m:
             pred["time_critical" if m.group(1) == "time_critical" else "text"].append(m.group(2))
 orig = {"text": [], "time_critical": []}
-ex = pathlib.Path(os.path.expanduser(f"~/fd-build/exact-nb-{img}"))
+ex = pathlib.Path(os.path.expanduser(f"~/fd-build/exact-{img}"))
 rows = sorted((int(a, 16), s) for a, _, o, s in (l.rstrip("\n").split("\t")[:4] for l in open(ex / "sections.tsv")))
 st = {}
 for l in open(ex / "status.tsv"):

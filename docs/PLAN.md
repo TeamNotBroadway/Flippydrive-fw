@@ -1,4 +1,10 @@
-# Plan
+# Initial plan and toolchain evidence
+
+This historical investigation records intermediate results and the filenames
+used at the time. The current build has replaced `tools/gc_appasm.py` with
+compiled payload sources and split `main-ode/ext.c` across dedicated modules.
+See [Build](BUILD.md) for current instructions and [the roadmap](ROADMAP.md)
+for verified results and remaining limitations.
 
 ## Package contents (update.fpkg 0.4.1)
 
@@ -285,7 +291,8 @@ Done:
   every image and `update.fpkg` and checks all of them against the original.
 - esp-serial-flasher: the fork's `esp_loader_connect` and `esp_loader_flash_start` match.
 
-Next: `docs/ROADMAP.md` holds the ordered work for every entry. One more item:
+The original plan also proposed the following test work. The current
+[integration suite](../tests/README.md) covers selected paths in Unicorn.
 
 - Test harness for the GameCube `.dol`s (stub, payload, `NONMATCHING` builds): boot them
    in a GameCube emulator with a scriptable debugger (Dolphin's GDB stub, or a Dolphin

@@ -1,5 +1,6 @@
-/* pico-sdk 2.1.1 memmap_default.ld with: flash at 0x10080000, no boot2 (the bootloader
-   enters this image directly), .image_header after .reset. */
+/* Based on pico-sdk 2.1.1 memmap_default.ld. The bootloader enters this image
+   through the vectors at 0x10080000. The image header follows .reset,
+   and crt0 copies the runtime initialization tables to RAM. */
 /* Based on GCC ARM embedded samples.
    Defines the following symbols for use by code:
     __exidx_start
@@ -33,24 +34,17 @@ MEMORY
 
 ENTRY(_entry_point)
 
+/* The release retains these FatFs entry points even without live calls.
+   Pull newlib's close and stat helpers on its first archive scan so the
+   stdio routines and __sglue appear in the original archive order. */
+EXTERN(f_stat f_getfree f_truncate f_mkdir f_rename f_forward)
+EXTERN(_fclose_r _fstat_r)
+
 SECTIONS
 {
-    /* Second stage bootloader is prepended to the image. It must be 256 bytes big
-       and checksummed. It is usually built by the boot_stage2 target
-       in the Raspberry Pi Pico SDK
-    */
-
     .flash_begin : {
         __flash_binary_start = .;
     } > FLASH
-
-
-    /* The second stage will always enter the image at the start of .text.
-       The debugger will use the ELF entry point, which is the _entry_point
-       symbol if present, otherwise defaults to start of .text.
-       This can be used to transfer control back to the bootrom on debugger
-       launches only, to perform proper flash setup.
-    */
 
     .text : {
         __logical_binary_start = .;
@@ -80,32 +74,14 @@ SECTIONS
         *(SORT(.dtors.*))
         *(.dtors)
 
-        . = ALIGN(4);
-        /* preinit data */
-        PROVIDE_HIDDEN (__preinit_array_start = .);
-        KEEP(*(SORT(.preinit_array.*)))
-        KEEP(*(.preinit_array))
-        PROVIDE_HIDDEN (__preinit_array_end = .);
-
-        . = ALIGN(4);
-        /* init data */
-        PROVIDE_HIDDEN (__init_array_start = .);
-        KEEP(*(SORT(.init_array.*)))
-        KEEP(*(.init_array))
-        PROVIDE_HIDDEN (__init_array_end = .);
-
-        . = ALIGN(4);
-        /* finit data */
-        PROVIDE_HIDDEN (__fini_array_start = .);
-        *(SORT(.fini_array.*))
-        *(.fini_array)
-        PROVIDE_HIDDEN (__fini_array_end = .);
-
         *(.eh_frame*)
         . = ALIGN(4);
     } > FLASH
 
     .rodata : {
+        /* The IPC switch table follows the merged strings. */
+        *(.rodata.*str1.4)
+        */ipc.c.o(.rodata)
         *(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a:) .rodata*)
         . = ALIGN(4);
         *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.flashdata*)))
@@ -161,13 +137,33 @@ SECTIONS
         . = ALIGN(4);
         *(.after_data.*)
         . = ALIGN(4);
-        /* preinit data */
+        /* Mutexes and constructor tables are contiguous in RAM. */
         PROVIDE_HIDDEN (__mutex_array_start = .);
         KEEP(*(SORT(.mutex_array.*)))
         KEEP(*(.mutex_array))
         PROVIDE_HIDDEN (__mutex_array_end = .);
 
         . = ALIGN(4);
+        /* preinit data */
+        PROVIDE_HIDDEN (__preinit_array_start = .);
+        KEEP(*(SORT(.preinit_array.*)))
+        KEEP(*(.preinit_array))
+        PROVIDE_HIDDEN (__preinit_array_end = .);
+
+        . = ALIGN(4);
+        /* init data */
+        PROVIDE_HIDDEN (__init_array_start = .);
+        KEEP(*(SORT(.init_array.*)))
+        KEEP(*(.init_array))
+        PROVIDE_HIDDEN (__init_array_end = .);
+
+        . = ALIGN(4);
+        /* fini data */
+        PROVIDE_HIDDEN (__fini_array_start = .);
+        *(SORT(.fini_array.*))
+        *(.fini_array)
+        PROVIDE_HIDDEN (__fini_array_end = .);
+
         *(.jcr)
         . = ALIGN(4);
     } > RAM AT> FLASH
@@ -183,7 +179,8 @@ SECTIONS
     /* __etext is (for backwards compatibility) the name of the .data init source pointer (...) */
     __etext = LOADADDR(.data);
 
-    .tbss (NOLOAD) : {
+    /* crt0 starts clearing at the first doubleword after the RAM copy. */
+    .tbss (NOLOAD) : ALIGN(8) {
         . = ALIGN(4);
         __bss_start__ = .;
         __tls_base = .;
@@ -253,6 +250,14 @@ SECTIONS
         PROVIDE(__flash_binary_end = .);
     } > FLASH
 
+    /* The packaged RP2040 payloads end on a 512-byte boundary with one extra
+       zero sector. Keep that padding outside the SDK's reported binary length. */
+    .package_padding : {
+        . = ALIGN(512);
+        BYTE(0)
+        . = ALIGN(512);
+    } > FLASH
+
     /* stack limit is poorly named, but historically is maximum heap ptr */
     __StackLimit = ORIGIN(RAM) + LENGTH(RAM);
     __StackOneTop = ORIGIN(SCRATCH_X) + LENGTH(SCRATCH_X);
@@ -278,4 +283,3 @@ SECTIONS
     ASSERT( __binary_info_header_end - __logical_binary_start <= 256, "Binary info must be in first 256 bytes of the binary")
     /* todo assert on extra code */
 }
-

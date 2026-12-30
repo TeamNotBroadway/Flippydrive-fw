@@ -1,38 +1,18 @@
+// Core 0 initializes the board, drains the log queue and services the read cache and audio.
 #include <stdio.h>
 #include <stdlib.h>
 #include "pico/stdlib.h"
-#include "pico/stdio_usb.h"
 #include "pico/multicore.h"
-#include "pico/util/queue.h"
-#include "pico/mutex.h"
+#include "pico/stdio_usb.h"
 #include "hardware/i2c.h"
-#include "hardware/structs/padsbank0.h"
-#include "ioexp.h"
-#include "main_ode.h"
-#include "log.h"
-#include "image_header.h"
-#include "pico/sem.h"
 #include "hardware/pio.h"
-#include "hardware/dma.h"
-#include "hardware/irq.h"
-#include <string.h>
-#include "ff.h"
-#include "diskio.h"
-#include <strings.h>
-#include "pico/runtime.h"
-#include "flippy.h"
-#include <stdint.h>
-#include <stdbool.h>
-#include "pico/flash.h"
-#include "hardware/flash.h"
-#include "hardware/sync.h"
-#include "hardware/structs/busctrl.h"
-#include "hardware/structs/watchdog.h"
-#include "hardware/gpio.h"
-#include "hardware/structs/sio.h"
-#include "hardware/watchdog.h"
-#include "pico/critical_section.h"
-// Core 0: board setup, then the log printer and housekeeping loop. Names are ours.
+#include "hardware/structs/padsbank0.h"
+#include "audio.h"
+#include "di_internal.h"
+#include "image_header.h"
+#include "ioexp.h"
+#include "log.h"
+#include "requests.h"
 
 IMAGE_HEADER("flippydrive-main-ode", FD_VERSION);
 
@@ -43,17 +23,10 @@ mutex_t qspi_flash_mutex;
 mutex_t aud_mutex;
 volatile int aud_running;
 
-int (*cmd_handlers[256])(void);
-
-
-void bus_acquire(void);
-void set_cmd_handler(int cmd, int (*handler)(void));
-
-void bus_acquire(void);
-void set_cmd_handler(int cmd, int (*handler)(void));
+di_handler_t *cmd_handlers[256];
 
 // Stop driving the DI bus: every bus pin back to an SIO input.
-void bus_release(void)
+void io_reset_bus_pins(void)
 {
     mutex_enter_blocking(&bus_mutex);
     gpio_set_dir(0, GPIO_IN);
@@ -93,17 +66,17 @@ void bus_release(void)
     gpio_init(26);
     gpio_set_dir(26, GPIO_IN);
     gpio_pull_up(26);
-    ioexp_set_pin(1, false);
+    io_expander_put(1, false);
     ioexp_set_config(0x5c);
     bus_released = true;
     mutex_exit(&bus_mutex);
 }
 
-void bus_acquire(void)
+void io_init_bus_pins(void)
 {
     mutex_enter_blocking(&bus_mutex);
     bus_released = false;
-    ioexp_set_pin(4, false);
+    io_expander_put(4, false);
     gpio_init(23);
     gpio_put(23, 0);
     gpio_set_dir(23, GPIO_OUT);
@@ -132,15 +105,13 @@ void bus_acquire(void)
     gpio_init(26);
     gpio_set_dir(26, GPIO_IN);
     gpio_pull_up(26);
-    ioexp_set_pin(6, true);
-    ioexp_set_pin(2, true);
-    ioexp_set_pin(1, true);
+    io_expander_put(6, true);
+    io_expander_put(2, true);
+    io_expander_put(1, true);
     ioexp_set_config(8);
     mutex_exit(&bus_mutex);
 }
 
-// Near match: GCC lays out the log-drain loop without the original's duplicated 8-byte
-// block on the success path (docs/HACKS.md).
 int main(void)
 {
     log_init();
@@ -194,12 +165,12 @@ int main(void)
     gpio_pull_up(26);
 
     ioexp_read_output();
-    ioexp_set_pin(7, true);
-    ioexp_set_pin(6, true);
-    ioexp_set_pin(2, true);
-    ioexp_set_pin(4, false);
-    ioexp_set_pin(1, true);
-    ioexp_set_pin(0, true);
+    io_expander_put(7, true);
+    io_expander_put(6, true);
+    io_expander_put(2, true);
+    io_expander_put(4, false);
+    io_expander_put(1, true);
+    io_expander_put(0, true);
     ioexp_set_config(8);
 
     multicore_lockout_victim_init();
@@ -223,7 +194,7 @@ int main(void)
                 continue; // no-op; GCC's continue predictor gives the original block layout
             }
         }
-        flush_task();
+        fileapi_cache_next();
         if (aud_running) {
             mutex_enter_blocking(&aud_mutex);
             audio_poll();
@@ -233,24 +204,24 @@ int main(void)
             mutex_enter_blocking(&bus_mutex);
             if (!bus_released)
                 break;
-            ioexp_set_pin(4, gpio_get(26));
+            io_expander_put(4, gpio_get(26));
             mutex_exit(&bus_mutex);
         }
         mutex_exit(&bus_mutex);
     }
 }
 
-void set_cmd_handler(int cmd, int (*handler)(void))
+void set_cmd_handler(int cmd, di_handler_t *handler)
 {
     cmd_handlers[cmd] = handler;
 }
 
 // Calls the handler registered for the command byte; 1 when there is none.
-int di_dispatch(uint32_t a, uint32_t b, uint32_t c)
+int di_perform_command(uint32_t a, uint32_t b, uint32_t c)
 {
-    int (*handler)(void) = cmd_handlers[a >> 24];
+    di_handler_t *handler = cmd_handlers[a >> 24];
     if (handler == NULL)
         return 1;
-    ((int (*)(uint32_t, uint32_t, uint32_t))handler)(a, b, c);
+    handler(a, b, c);
     return 0;
 }

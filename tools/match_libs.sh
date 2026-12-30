@@ -4,7 +4,8 @@
 # matches for the vendored libraries the original modified (tools/nearmatch.py).
 set -e
 cd "$(dirname "$0")/.."
-T=/mnt/c/Tools/arch-arm-none-eabi-14.2.0
+source tools/env.sh
+T=$PICO_TOOLCHAIN_PATH
 N=$T/arm-none-eabi/lib/thumb/v6-m/nofp
 F=~/fd-build/fw/third_party
 VENDORED="$F/fatfs/libfatfs.a $F/esp-serial-flasher/libesp_serial_flasher.a"

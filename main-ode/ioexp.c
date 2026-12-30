@@ -28,7 +28,7 @@ void ioexp_set_config(uint8_t config)
     mutex_exit(&ioexp_mutex);
 }
 
-void ioexp_set_pin(uint pin, bool value)
+void io_expander_put(uint pin, bool value)
 {
     mutex_enter_blocking(&ioexp_mutex);
     uint8_t mask = 1u << pin;

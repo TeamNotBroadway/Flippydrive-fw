@@ -1,31 +1,44 @@
 #!/usr/bin/env python3
-"""Call-order check for every function in syms/<image>.src.tsv (run under WSL).
+"""Check calls in the firmware objects used by CMake after tools/check_all.sh.
 
-    python3 tools/callseq_all.py [IMAGE ...]   ->  distance, function, file; mismatches only
+    python3 tools/callseq_all.py [--strict] [IMAGE ...]
+
+Always fail on a disagreement inside a byte-matched function. With --strict
+also fail on any unmatched function whose call sequence differs.
 """
-import os, pathlib, re, subprocess, sys, tempfile
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import permute as P
-import callseq
+import argparse
 
-for img in sys.argv[1:] or ["main-ode", "bootloader"]:
-    flags = P.build_flags(img)
-    want = {}
-    for line in (pathlib.Path(P.ROOT) / "syms" / f"{img}.src.tsv").read_text().splitlines():
-        a, n = line.split("\t")
-        want[n] = int(a, 16)
-    binp = os.path.join(P.ROOT, f"original/extracted/flippydrive-{img}.bin")
-    with tempfile.TemporaryDirectory() as td:
-        for c in sorted(pathlib.Path(P.ROOT, img).glob("*.c")):
-            o = os.path.join(td, c.stem + ".o")
-            r = subprocess.run(f"{P.CC} -I{c.parent} {flags} -w -c {c} -o {o}", shell=True, cwd=c.parent,
-                               capture_output=True)
-            if r.returncode:
-                print("compile failed", c)
-                continue
-            text = c.read_text()
-            for n, a in want.items():
-                if re.search(r"\b%s\b\)?\s*\([^;{]*\)\s*\{" % re.escape(n), text):
-                    d, x, y = callseq.check(binp, int(P.BASE[img], 0), o, n, a, img)
-                    if d:
-                        print(f"{d:3} {img} {n} {c.name}", flush=True)
+import callseq
+from rp_exact import BASE, ROOT
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("images", nargs="*")
+    args = parser.parse_args()
+    failed = False
+    for img in args.images or BASE:
+        if img not in BASE:
+            parser.error(f"Unknown image {img}")
+        image = ROOT / f"original/extracted/flippydrive-{img}.bin"
+        total = equal = resolved = count = 0
+        for addr, func, obj, matched in callseq.functions(img):
+            distance, ours, theirs = callseq.check(image, BASE[img], obj, func, addr, img)
+            total += 1
+            count += len(theirs)
+            resolved += sum(not target.startswith("?") for target in theirs)
+            if distance:
+                print(f"{img} {func} ({obj.name}): distance {distance}, "
+                      f"{len(ours)} compiled calls, {len(theirs)} original calls")
+                failed |= matched or args.strict
+            else:
+                equal += 1
+        if not total:
+            raise ValueError(f"No functions checked for {img}")
+        print(f"{img}: {equal}/{total} matching call sequences, {resolved}/{count} resolved targets")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -16,12 +16,8 @@ ap.add_argument("image")
 ap.add_argument("--sections", action="store_true")
 a = ap.parse_args()
 home = pathlib.Path(os.path.expanduser("~/fd-build"))
-ex = home / f"exact-{a.image}" if (home / f"exact-{a.image}").exists() else None
-for p in (home / f"exact-nb-{a.image}", home / f"exact-{a.image}"):
-    if (p / "sections.tsv").exists():
-        ex = p
-        break
-fw = home / ("fw-nb" if (home / "fw-nb").exists() else "fw")
+ex = home / f"exact-{a.image}"
+fw = home / "fw"
 
 placed = []
 for l in open(ex / "sections.tsv"):

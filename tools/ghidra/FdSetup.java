@@ -2,7 +2,7 @@
 // Adds the RAM regions crt0 copies from flash, the rest of SRAM, the RP2040 peripheral
 // regions, sets Thumb mode everywhere, names the vector table entries and applies library
 // symbols from a symmatch.py TSV (functions found there are tagged LIB).
-// Script argument: path of the TSV.
+// Optional argument: library TSV. Omit when FdNamed supplies verified symbols separately.
 // @category FlippyDrive
 
 import ghidra.app.script.GhidraScript;
@@ -132,6 +132,7 @@ public class FdSetup extends GhidraScript {
         }
 
         // library symbols
+        if (getScriptArgs().length == 0) return;
         int applied = 0;
         try (BufferedReader r = new BufferedReader(new FileReader(getScriptArgs()[0]))) {
             String line;

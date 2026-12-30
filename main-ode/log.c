@@ -8,21 +8,21 @@ typedef struct {
 } log_slot_t;
 
 static critical_section_t cs_log;
-static log_slot_t log_slots[LOG_SLOTS];
+static log_slot_t core1_log_slots[LOG_SLOTS];
 
 void log_init(void)
 {
     critical_section_init(&cs_log);
 }
 
-char *log_alloc(void)
+char *log_buf_reserve(void)
 {
     critical_section_enter_blocking(&cs_log);
     for (int i = 0; i < LOG_SLOTS; i++) {
-        if (!log_slots[i].used) {
-            log_slots[i].used = 1;
+        if (!core1_log_slots[i].used) {
+            core1_log_slots[i].used = 1;
             critical_section_exit(&cs_log);
-            return log_slots[i].text;
+            return core1_log_slots[i].text;
         }
     }
     critical_section_exit(&cs_log);
@@ -33,8 +33,8 @@ void log_free(char *msg)
 {
     critical_section_enter_blocking(&cs_log);
     for (int i = 0; i < LOG_SLOTS; i++) {
-        if (msg == log_slots[i].text) {
-            log_slots[i].used = 0;
+        if (msg == core1_log_slots[i].text) {
+            core1_log_slots[i].used = 0;
             critical_section_exit(&cs_log);
             return;
         }

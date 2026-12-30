@@ -13,7 +13,7 @@ block order and conditions follow the original's code.
 import os, re, struct, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TC = "/mnt/c/Tools/arch-arm-none-eabi-14.2.0"
+TC = os.environ.get("PICO_TOOLCHAIN_PATH", "/mnt/c/Tools/arch-arm-none-eabi-14.2.0")
 
 
 def sections(elf):

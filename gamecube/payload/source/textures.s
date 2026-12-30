@@ -1,5 +1,5 @@
-# The menu's two TPL textures, as tools/gcdisc.py extracts them from the original payload
-# (found on the assembler's -I path). Linked first: they start the application's .rodata.
+# TPLs built from the font and logo PNGs by gamecube/textures.mk.
+# The assembler locates them on the -I path. These start the application's .rodata.
 
 	.section .rodata.font_tpl,"a"
 	.balign 32
@@ -10,5 +10,5 @@ font_tpl:			# 960x16 RGBA8: one row of glyphs, ' ' to DEL
 	.section .rodata.logo_tpl,"a"
 	.balign 32
 	.globl logo_tpl
-logo_tpl:			# 380x32 RGB5A3
+logo_tpl:			# 380x32 or 400x32 RGB5A3
 	.incbin "logo.tpl"

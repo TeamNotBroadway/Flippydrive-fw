@@ -5,19 +5,20 @@
 
 Reference: the exact build (rp_exact.py), whose sections.tsv gives each placed input section
 (object, section) at its original address and whose exact.elf gives .bss symbols. Plain build:
-~/fd-build/fw-nb/IMAGE/flippydrive-IMAGE.elf and the map beside fw-nb. Prints per kind (code, rodata, data, bss)
+~/fd-build/fw/IMAGE/flippydrive-IMAGE.elf and the map in fw. Prints per kind (code, rodata, data, bss)
 how many agree, then the first disagreement in address order and the runs of constant shift
 after it: a run starts where something was inserted, dropped or resized. -v lists every
 disagreement. Sections the plain build does not have are listed as missing.
 """
 import os, re, subprocess, sys
 from collections import Counter
+from rp_exact import TC
 
 img = sys.argv[1]
 verbose = "-v" in sys.argv
-EX = os.path.expanduser(f"~/fd-build/exact-nb-{img}")
-NB = os.path.expanduser("~/fd-build/fw-nb")
-NM = "/mnt/c/Tools/arch-arm-none-eabi-14.2.0/bin/arm-none-eabi-nm"
+EX = os.path.expanduser(f"~/fd-build/exact-{img}")
+NB = os.path.expanduser("~/fd-build/fw")
+NM = os.path.join(TC, "bin", "arm-none-eabi-nm")
 
 
 def obj(path):
@@ -61,7 +62,7 @@ def map_sections(path):
 
 
 def syms(elf, types):
-    r = subprocess.run([NM, elf], capture_output=True, text=True).stdout
+    r = subprocess.check_output([NM, elf], text=True)
     c, out = Counter(), {}
     for l in r.splitlines():
         p = l.split()

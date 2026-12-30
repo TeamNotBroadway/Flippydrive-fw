@@ -1,0 +1,19 @@
+; Audio output. Synchronize to the L/R clock once, then shift one PCM
+; word per frame, MSB first. A nonblocking pull falls back to X on underrun.
+.program ai
+.define AISLR 22
+.define AISCLK 24
+
+    wait 1 gpio AISLR [10]
+    wait 0 gpio AISLR [10]
+    wait 1 gpio AISLR
+.wrap_target
+    pull noblock
+    set y, 31
+    wait 1 gpio AISLR [10]
+send_bit:
+    wait 0 gpio AISCLK
+    out pins, 1
+    wait 1 gpio AISCLK [10]
+    jmp y-- send_bit
+.wrap

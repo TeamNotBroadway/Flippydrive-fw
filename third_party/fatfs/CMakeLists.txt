@@ -6,7 +6,8 @@
 # in two options, read from its code: FF_FS_LOCK 2 (dec_share and clear_share bound the table
 # at 2) and FF_USE_LFN 2 (no ff_memalloc path, lfnbuf/dirbuf not set in mount_volume).
 # ff.c starts with the vendor's #pragma GCC optimize ("O2"); see the comment there.
-set(FATFS_SOURCES ff.c ffunicode.c ffsystem.c)
+# Order matters for the bootloader link. The LFN=2 build omits the heap helpers.
+set(FATFS_SOURCES ff.c ffsystem.c ffunicode.c)
 add_library(fatfs STATIC ${FATFS_SOURCES})
 add_library(fatfs_main_ode STATIC ${FATFS_SOURCES})
 foreach(t fatfs fatfs_main_ode)

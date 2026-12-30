@@ -33,6 +33,9 @@ MEMORY
 
 ENTRY(_entry_point)
 
+/* The bootloader retains these FatFs entry points even without direct callers. */
+EXTERN(f_getfree f_truncate f_rename f_forward)
+
 SECTIONS
 {
     /* Second stage bootloader is prepended to the image. It must be 256 bytes big
@@ -114,6 +117,10 @@ SECTIONS
     .text : {
         __ram_text_start__ = .;
         *(.init)
+        /* The port callbacks precede the ESP update helpers and the archive code.
+           Keep their input object intact so the shared strings retain source order. */
+        *(EXCLUDE_FILE (*.a:* *esp_port.c.o) .text*)
+        *esp_port.c.o(.text.loader_port_* .text.esp_port_*)
         *(.text*)
         *(.fini)
         /* Pull all c'tors into .text */
@@ -262,6 +269,17 @@ SECTIONS
         KEEP(*(.embedded_end_block*))
         PROVIDE(__flash_binary_end = .);
     } > FLASH
+
+    /* The packaged RP2040 payloads end on a 512-byte boundary with one extra
+       zero sector. Keep that padding outside the SDK's reported binary length. */
+    .package_padding (READONLY) : {
+        . = ALIGN(512);
+        BYTE(0)
+        . = ALIGN(512);
+    } > FLASH
+    /* The installed manifest occupies the eleven sectors before main-ODE. */
+    ASSERT(ADDR(.package_padding) + SIZEOF(.package_padding) <= 0x10075000,
+           "bootloader overlaps the installed manifest or main-ODE")
 
     /* stack limit is poorly named, but historically is maximum heap ptr */
     __StackLimit = ORIGIN(RAM) + LENGTH(RAM);

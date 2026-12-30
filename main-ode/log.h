@@ -10,7 +10,7 @@
 
 extern queue_t print_queue;
 void log_init(void);
-char *log_alloc(void);
+char *log_buf_reserve(void);
 void log_free(char *msg);
 
 // Core 0 prints directly; core 1 formats into a pooled buffer and queues it for core 0.
@@ -18,7 +18,7 @@ void log_free(char *msg);
     do {                                                                                \
         if (get_core_num() == 1) {                                                      \
             if (!queue_is_full(&print_queue)) {                                           \
-                char *log_msg_ = log_alloc();                                           \
+                char *log_msg_ = log_buf_reserve();                                           \
                 if (log_msg_ != NULL) {                                                 \
                     snprintf(log_msg_, LOG_PREFIX_SIZE, "Core 1: %s ", tag);            \
                     snprintf(log_msg_ + strlen("Core 1: ") + strlen(tag) + 1,           \

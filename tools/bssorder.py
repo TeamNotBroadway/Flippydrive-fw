@@ -12,12 +12,13 @@ position and the names of the in-order sections on either side: its name (at the
 alignment) must sort between them, or its alignment differs from the original's.
 """
 import bisect, os, re, subprocess, sys
+from rp_exact import TC
 
 img = sys.argv[1]
-NM = "/mnt/c/Tools/arch-arm-none-eabi-14.2.0/bin/arm-none-eabi-nm"
-EX = os.path.expanduser(f"~/fd-build/exact-nb-{img}/exact.elf")
-MAP = os.path.expanduser(f"~/fd-build/fw-nb/flippydrive-{img}.elf.map")
-ELF = os.path.expanduser(f"~/fd-build/fw-nb/{img}/flippydrive-{img}.elf")
+NM = os.path.join(TC, "bin", "arm-none-eabi-nm")
+EX = os.path.expanduser(f"~/fd-build/exact-{img}/exact.elf")
+MAP = os.path.expanduser(f"~/fd-build/fw/flippydrive-{img}.elf.map")
+ELF = os.path.expanduser(f"~/fd-build/fw/{img}/flippydrive-{img}.elf")
 
 
 def bss_syms(elf):

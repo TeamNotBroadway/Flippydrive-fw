@@ -15,7 +15,7 @@ img, src, part = sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(
 print(subprocess.run(["python3", str(TOOLS / "tusim.py"), img, str(src), str(part)],
                      capture_output=True, text=True).stdout, end="")
 addr = {}
-for l in open(os.path.expanduser(f"~/fd-build/exact-nb-{img}/status.tsv")):
+for l in open(os.path.expanduser(f"~/fd-build/exact-{img}/status.tsv")):
     a, n = l.split("\t")[:2]
     addr[n] = a
 tus = json.loads(part.read_text())

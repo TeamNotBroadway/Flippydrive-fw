@@ -158,3 +158,19 @@ struct __attribute__((packed)) ipc_cfg_t {
     char password[0x81];
     char server[0x3d];
 };
+
+// The callback table receives three words for every drive command. Some
+// handlers use only the first word, or just the command byte.
+typedef int di_handler_t(uint32_t a, uint32_t b, uint32_t c);
+di_handler_t cmd_request_error, cmd_motor_stop, cmd_inquire, cmd_seek, cmd_read;
+di_handler_t bypass_enter, cmd_audio_config;
+
+// Verify the packed wire layouts even when building just one image.
+_Static_assert(sizeof(struct fd_req_hdr) == 32, "request header");
+_Static_assert(sizeof(struct fd_path) == 288, "path record");
+_Static_assert(sizeof(struct fd_path_req) == 320, "path request");
+_Static_assert(sizeof(struct fd_rename_req) == 608, "rename request");
+_Static_assert(sizeof(struct fd_file_reply) == 32, "file status");
+_Static_assert(sizeof(struct fd_filestat) == 288, "directory entry");
+_Static_assert(sizeof(struct fd_boot_status) == 256, "boot status");
+_Static_assert(sizeof(struct ipc_cfg_t) == 256, "configuration");

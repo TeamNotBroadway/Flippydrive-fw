@@ -1,69 +1,84 @@
-# recovery.uf2
+# Reconstructing recovery.uf2
 
-`recovery.uf2` is the BOOTSEL full-flash image: drag it onto the RP2040's mass-storage drive and
-it rewrites the whole 16 MB flash. Unlike `update.fpkg` (which the running firmware applies), it
-is a flat UF2 of the flash itself, so it includes the bootloader, main-ode, the update package and
-the FAT storage region in one file. This project reproduces it byte-for-byte from our builds.
+The [1.4.6 release](https://github.com/OffBroadway/flippydrive-assets/releases/tag/1.4.6)
+includes a 6,864,896-byte UF2. The [source build](BUILD.md) reproduces all
+13,408 blocks using only the verified, rebuilt `update.fpkg`. The output
+SHA-256 is `8c8fba535717b8f5dd3e104b51866e0bf7fd3f9e82488bfcb1ff23114266bf3d`.
 
-## Layout
+```sh
+# Already included in bash tools/build_from_source.sh
+python3 -I tools/build_recovery.py build/source/update.fpkg build/source/recovery.uf2
 
-An RP2040 UF2 (family `0xe48bff56`), 13408 blocks / 6864896 bytes, in three flash segments:
+# Optional comparison with the published file
+python3 -I tools/setup_arm.py --download-only --with-recovery
+cmp original/recovery.uf2 build/source/recovery.uf2
+```
 
-| Flash address | Contents |
+[The generator](../tools/build_recovery.py) checks the update SHA-256
+before parsing its two RP2040 entries. It constructs a new manifest,
+FAT12 filesystem and UF2 framing, checks the output hash and then writes
+the file. It needs no reference UF2, mounting tools, device or system
+clock. The release metadata below is fixed. Modified updates are outside
+this generator's scope. The older [template workflow](../tools/recovery.py)
+is separate from the source build.
+
+## Sparse flash layout
+
+Each 512-byte UF2 block contains 256 bytes of payload. The flags are
+`0x2000` and the family ID is `0xe48bff56`. Block numbers run continuously
+across three address ranges. End addresses are exclusive.
+
+| First block | Address range | Contents |
+|---:|---|---|
+| 0 | `0x10000000–0x10041000` | Bootloader and 12 erased alignment pages |
+| 1,040 | `0x10075000–0x1009c000` | Manifest, main-ODE from `0x10080000` and 10 erased alignment pages |
+| 1,664 | `0x10300000–0x105de000` | FAT12 metadata and the update data |
+
+The UF2 covers selected ranges of a 16 MiB flash. Gaps have no blocks.
+The bootloader, main-ODE and update payloads each omit exactly one final
+512-byte zero record present in the standalone files. Keep the zeros that
+precede those records. Trimming all trailing zeros loses information.
+The first two segments end with `0xff` pages up to a 4 KiB boundary.
+The UF2 reserved area is also `0xff` for those 22 blocks and zero for
+all other blocks.
+
+## Installed-image manifest
+
+The first 4 KiB slot starts with `FPK1`, version zero and a count of four.
+Its offset and size arrays retain the first four update extents. The next
+ten slots hold the corresponding `FIM1` headers in slots 1, 2, 7 and 8,
+counting the `FPK1` slot as zero. Their entries describe the bootloader,
+main-ODE, ESP bootloader and ESP partition table. Unused slots are zero.
+The ESP entries remain opaque throughout package and recovery generation.
+
+## FAT12 filesystem
+
+The logical volume has 3,328 sectors of 4,096 bytes. Its label is
+`FLIPPYDRIVE`, serial `7a58-7f28` and recorded directory time
+`2025-06-06 05:07:48`. The BIOS parameter block, formatter message,
+FAT chain, short names, VFAT names and timestamps are generated locally.
+These are values observed in the release.
+
+| Volume offset | Contents |
 |---|---|
-| `0x10000000` | **bootloader** — byte-identical to our exact build (`tools/rp_exact.py bootloader`) |
-| `0x10075000` | a 4-entry **FPK1 manifest** (bootloader / main-ode / esp_bootldr / esp_parttab, headers only — "data not present"), then **main-ode** at `0x10080000` (byte-identical to our exact build) |
-| `0x10300000` | a **FAT filesystem** (`mkfs.fat`) holding the full 10-entry `update.fpkg` at offset `+0x9000` (flash `0x10309000`) and the boot DOLs |
+| `0x0000` | Volume header and DOS non-bootable disk message |
+| `0x1000` | One FAT occupying two sectors |
+| `0x3000` | Root directory with the volume label, `bootloader/`, empty `factory` and `forceupdate` files |
+| `0x7000` | `bootloader/` in cluster 2, containing `configs/` and `update.fpkg` |
+| `0x8000` | Empty `bootloader/configs/` in cluster 3 |
+| `0x9000` | `bootloader/update.fpkg` starting in cluster 4 at flash address `0x10309000` |
 
-Each firmware region matches our build exactly up to its trailing zero padding: `recovery.uf2`
-leaves the final bytes of each image `0xFF` (erased flash) where our `.bin` / the `update.fpkg`
-carry `0x00`. The embedded `update.fpkg` is itself what `tools/fpkg.py --pack` rebuilds
-byte-identical from our two images (see [EXACT_BUILD.md](EXACT_BUILD.md) and the fpkg inventory in
-the README).
+The file occupies clusters 4 through 729. The directory declares the
+full length `0x2d5200` even though the UF2 includes only `0x2d5000` bytes
+of that file. The GameCube DOLs reside inside the package. The volume
+has no separate DOL files.
 
-The FAT filesystem — its volume id, timestamps and the vendored DOLs — is not reproducible from
-source and is not rebuilt. It is relayed from the stock image, exactly as `fpkg.py --pack` relays
-the third-party entries it cannot regenerate.
-
-## Reproducing it
-
-`tools/recovery.py` operates on the UF2 at block granularity: it relays every 512-byte block
-verbatim and overwrites only the payload bytes that fall inside a substituted region, so the
-generator's exact framing — block order, numbering, and the mixed `0xFF`/`0x00` structural padding
-it left after each payload — is preserved. Trailing `0x00` on each substituted image is trimmed so
-it maps onto the erased `0xFF` tail.
-
-Verify that our builds reproduce the firmware in a stock image:
-
-```
-python3 tools/recovery.py verify recovery.uf2 \
-    --bootloader ~/fd-build/exact-bootloader/flippydrive-bootloader.bin \
-    --main-ode   ~/fd-build/exact-main-ode/flippydrive-main-ode.bin \
-    --fpkg       original/update.fpkg
-```
-
-Regenerate it (byte-identical to stock when the inputs are our matching builds):
-
-```
-python3 tools/recovery.py pack recovery.uf2 out.uf2 \
-    --bootloader ~/fd-build/exact-bootloader/flippydrive-bootloader.bin \
-    --main-ode   ~/fd-build/exact-main-ode/flippydrive-main-ode.bin \
-    --fpkg       original/update.fpkg
-# out.uf2 == recovery.uf2  (sha256 8c8fba53…)
-```
-
-Both modes need a stock `recovery.uf2` as the template, the same way `fpkg.py` needs the original
-package: the parts this project does not build (FAT, manifest, DOLs) come from it unchanged.
-
-## Flashing a modified bootloader
-
-`pack` with a different `--bootloader` yields a flashable recovery image for that firmware while
-keeping the FAT and DOLs intact; regions not given are relayed from the stock image. Pass a
-matching `--fpkg` too, or the `update.fpkg` embedded in the FAT still carries the stock bootloader
-and a later update from it restores that.
-
-For the clean-bridge patch (see [ESP32.md](ESP32.md)), `tools/patch_bootloader.py OUTDIR` does this
-itself when the stock `recovery.uf2` is at `original/recovery.uf2`, writing `OUTDIR/recovery.uf2`.
-It differs from stock in 20 bytes: the 2-byte patch at flash `0x10025cd0`, the same 2 bytes inside
-the embedded `update.fpkg` (`0x1032f0d0`), and that entry's MD5 (`0x10309268`-`0x10309277`). For
-the `-DFD_ESP_EXTRACT` C build, pack its bootloader by hand as above.
+[Regression tests](../tools/tests/test_recovery.py) decode the allocation
+chain, directory records, manifest slots and sparse block framing on
+synthetic inputs. `bash tools/check_all.sh --third-party` checks the
+complete output hash and also compares every byte with
+`original/recovery.uf2` when that file is present. The
+[emulated filesystem test](../tests/test_volume.py) mounts this volume
+using the rebuilt RP2040 code. It checks the actual directory entries,
+update contents and omitted final record with the flash initially erased.
+No device was written or tested.
