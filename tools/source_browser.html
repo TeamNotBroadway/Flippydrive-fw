@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>FlippyDrive 1.4.6 • Source explorer</title>
+<style>
+:root{--ink:#172734;--muted:#5b6e7d;--line:#dce3e7;--light:#f6f8fa;--accent:#00665e;--tint:#dff2eb;--mono:ui-monospace,"Cascadia Code",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;background:transparent}button:disabled{cursor:default;opacity:.45}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #0f9683;outline-offset:-2px}
+a{color:inherit}svg{flex:none;vertical-align:middle}#app{display:grid;height:100vh;height:100dvh;grid-template-rows:58px minmax(0,1fr)}
+header{display:flex;align-items:center;gap:12px;padding:0 21px;background:#102431;color:#fff}
+header b{font-size:19px;letter-spacing:-.6px;font-weight:650}header span{color:#d3dfe5}header .release{font:13px var(--mono);color:#8ee6cd;border:1px solid #3b5d60;border-radius:5px;padding:3px 7px}
+header .heading{padding-left:16px;border-left:1px solid #365362;margin-left:4px}header small{margin-left:auto;color:#bccbd2;font-size:13px}
+#workspace{display:grid;grid-template-columns:clamp(280px,25vw,385px) minmax(0,1fr);min-height:0}
+aside{background:var(--light);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#filters{padding:18px 16px 0;display:grid;gap:10px}
+#search,select{background:white;border:1px solid #c8d3da;border-radius:6px;min-height:39px}
+#search{display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--muted)}#search:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px #d5ede7}
+#search input{flex:1;min-width:0;border:0;outline:0;padding:7px 0;color:var(--ink);background:transparent;font-size:13px}
+kbd{background:#f5f7f9;border:1px solid var(--line);border-radius:4px;padding:0 5px;font:12px/20px var(--mono)}
+select{width:100%;padding:0 9px;font-size:13px}#resultHead{display:flex;align-items:center;justify-content:space-between;padding:13px 18px 9px;color:var(--muted);font-size:12px}
+#reset{font-size:12px;font-weight:600;color:var(--accent);padding:3px 0}#reset:hover{text-decoration:underline}
+#results{flex:1;overflow:auto;border-top:1px solid var(--line);min-height:0;padding-bottom:10px}
+.result{display:block;text-align:left;text-decoration:none;padding:10px 14px 10px 16px;border-left:3px solid transparent;border-bottom:1px solid #e5eaee;overflow:hidden}
+.result:hover{background:#edf2f4}.result[aria-current=true]{border-left-color:#008577;background:var(--tint);color:#004f45}
+.result strong{display:block;font:600 13px/1.65 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result span{display:flex;align-items:baseline;color:#546776;gap:11px;font-size:11.5px;white-space:nowrap}.result code{font:12px var(--mono);color:#39625f}
+#empty{padding:10px 18px;color:var(--muted)}main{display:flex;flex-direction:column;min-width:0;min-height:0}
+#title{padding:20px 24px 16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+#title div{flex:1;min-width:170px}#program{color:var(--muted);font-size:13px;font-weight:500}
+h1{font:600 22px/1.35 var(--mono);letter-spacing:-.45px;margin:3px 0 0;overflow-wrap:anywhere}
+#address{font:14px var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:6px;display:flex;gap:10px;align-items:center;color:var(--accent)}
+#address:hover{background:#f5faf8}#address small{font:12px system-ui}
+#tabs{display:flex;gap:22px;align-items:center;padding:0 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{padding:9px 0 11px;font-size:14px;color:var(--muted);font-weight:550;border-bottom:3px solid transparent}
+.tab[aria-pressed=true]{color:var(--accent);border-bottom-color:#008977}.tab:hover{color:var(--ink)}
+#extent{margin-left:auto;font-size:12px;color:var(--muted)}
+#crumbs{display:flex;align-items:center;gap:12px;padding:9px 24px;background:var(--light);color:#3c5365;border-bottom:1px solid var(--line);font:12px/1.4 var(--mono)}
+#path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;unicode-bidi:plaintext;flex:1}
+#origin{flex:none;color:var(--accent);font:600 12px system-ui}#origin:hover{text-decoration:underline}
+#view{overflow:auto;min-height:0;flex:1;position:relative;scrollbar-color:#c5d0d7 #f8fafb}
+#code{min-width:100%;width:max-content;padding:12px 0;font:13.5px/22px var(--mono);white-space:pre;tab-size:4}
+.line{display:flex;min-height:22px;padding-right:42px}.line:hover{background:#f3f7f9}.line.mark{background:#e2f5ed}
+.line em{font-style:normal;text-align:right;flex:none;user-select:none;position:sticky;left:0;width:70px;padding:0 14px 0 8px;margin-right:18px;color:#7b8c99;background:#f8fafb;border-right:1px solid #e6ebef}
+.line.mark em{background:#ccece1;color:#00564f;font-weight:600;border-left:3px solid #16826f}.line.asm em{width:98px}
+.line em a{color:#30635f;text-decoration:underline dotted #92b8b5;text-underline-offset:3px}
+.line em a:hover,.line em a:focus{color:#003f39;background:#c7f2e6;text-decoration:underline}
+#notice{margin:0;padding:7px 24px;background:#fff6dd;color:#654806;border-bottom:1px solid #efdfaf;font-size:12px}
+.comment{color:#677968}.str{color:#9e4225}.num{color:#0e649f}.kw{color:#904294}.ref{color:#00695e;text-decoration:underline dotted #87bdb3;text-underline-offset:3px}.ref:hover{color:#003f39;background:#ccf0e8}
+#paging{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 18px;border-top:1px solid var(--line);background:var(--light);color:#536878;font-size:12px}
+#paging button{color:var(--accent);padding:4px 6px;border-radius:4px;font-weight:600}#paging button:hover:enabled{background:var(--tint)}
+#toggle{display:none;color:white;font-size:14px}#copyNote{font:12px system-ui;color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:820px){#workspace{grid-template-columns:minmax(0,1fr)}#toggle{display:block;margin-left:auto;border:1px solid #71909a;padding:4px 10px;border-radius:5px}
+header{padding:0 13px;gap:8px}header small,header .heading{display:none}aside{display:none;position:absolute;z-index:3;top:58px;bottom:0;left:0;width:min(94vw,380px);box-shadow:18px 0 30px #10243122}aside.open{display:flex}
+#title{padding:13px 14px;gap:8px}h1{font-size:18px}#address{font-size:12px}#tabs{gap:14px;padding:0 14px}#extent{display:none}#crumbs{padding:8px 14px}
+.line em{width:50px;padding-right:9px;margin-right:10px}#code{font-size:12px;line-height:20px}#paging{padding:7px;font-size:11px}#paging span{text-align:center}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" fill="none">
+<circle cx="16" cy="16" r="13" stroke="#90e4cc" stroke-width="3"/><circle cx="16" cy="16" r="3" stroke="white" stroke-width="2.5"/>
+<path d="M6.8 16a9.2 9.2 0 0 1 9.2-9.2m9.2 9.2a9.2 9.2 0 0 1-9.2 9.2" stroke="white" stroke-width="2" stroke-linecap="round"/>
+</svg><b>FlippyDrive</b><span class="release">1.4.6</span><span class="heading">Source explorer</span>
+<small id="summary"></small><button id="toggle" aria-controls="sidebar" aria-expanded="false">Find symbol</button>
+</header>
+<div id="workspace">
+<aside id="sidebar" aria-label="Find a symbol">
+<div id="filters">
+<label id="search"><svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" autocomplete="off" spellcheck="false" aria-label="Symbol, file or address" placeholder="Symbol, file or address"><kbd>/</kbd></label>
+<select id="filter" aria-label="Filter by program"><option value="">All programs</option></select>
+</div>
+<div id="resultHead"><span id="count" aria-live="polite"></span><button id="reset">Clear filters</button></div>
+<nav id="results" aria-label="Matching symbols"></nav>
+</aside>
+<main>
+<div id="title"><div><span id="program"></span><h1 id="fn"></h1></div>
+<button id="address" title="Copy entry address" aria-label="Copy entry address"><span id="pc"></span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v1"/></svg><small id="copied" hidden>Copied</small></button></div>
+<div id="tabs"><button class="tab" id="source">Source</button><button class="tab" id="asm">Disassembly</button><button class="tab" id="pseudo">Ghidra C</button><span id="extent"></span></div>
+<div id="crumbs"><bdi id="path"></bdi><button id="origin">Jump to entry</button></div>
+<p id="notice" hidden></p>
+<div id="view" tabindex="0" aria-label="Code"><div id="code"></div></div>
+<div id="paging"><button id="prev">↑ Earlier</button><span id="range"></span><button id="next">Later ↓</button></div>
+</main>
+</div>
+</div>
+<script type="application/json" id="firmware">__FIRMWARE_DATA__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), data=JSON.parse($("firmware").textContent);
+const {programs,files,rows}=data, views=["source","asm","pseudo"], size=320;
+const hex=n=>"0x"+n.toString(16).padStart(8,"0"), fmt=n=>n.toLocaleString("en-US");
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const id=r=>r[0]+"/"+hex(r[1]).slice(2);
+const ids=new Map(rows.map(r=>[id(r),r])), names=new Map(), bySearch=new Map();
+for (const r of rows){
+ const key=r[0]+"/"+r[2];
+ names.set(key,names.has(key)?null:r);
+ bySearch.set(r,[r[2],r[4],hex(r[1]),programs[r[0]]].join(" ").toLowerCase());
+}
+for (const [k,label] of Object.entries(programs)) $("filter").add(new Option(label,k));
+$("summary").textContent=Object.keys(programs).length+" programs   /   "+fmt(rows.length)+" locations";
+let active,mode,lines,marked,offset,results=[],typedAddress=null,selectedPC=null,addresses=[],firstPC=new Map();
+function sidebar(open){
+ $("sidebar").classList.toggle("open",open);
+ $("toggle").setAttribute("aria-expanded",String(open));
+ if(open){$("query").focus();$("query").select()}
+}
+function link(r,view="source",pc=null){
+ return "#"+id(r)+"/"+view+(pc===null?"":"/"+hex(pc).slice(2));
+}
+function resultLink(r){return link(r,typedAddress===null?"source":"asm",typedAddress)}
+function filter(){
+ const q=$("query").value.trim().toLowerCase(), pick=$("filter").value;
+ const terms=q.split(/\s+/);
+ typedAddress=/^(?:0x)?[0-9a-f]{6,8}$/.test(q)?parseInt(q,16):null;
+ results=rows.filter(r=>{
+  if (pick&&r[0]!==pick) return false;
+  if (typedAddress!==null) return r[1]<=typedAddress&&typedAddress<r[6];
+  return terms.every(t=>bySearch.get(r).includes(t));
+ });
+ $("count").textContent=fmt(results.length)+" of "+fmt(rows.length)+" locations";
+ $("results").innerHTML=results.map(r=>'<a class="result" aria-current="'+(active===r)+'" href="'+resultLink(r)+'" data-id="'+id(r)+'"><strong>'+esc(r[2])+'</strong><span><code>'+hex(r[1])+'</code>'+esc(programs[r[0]])+'</span></a>').join("")||'<p id="empty">No matching symbols. Try a shorter name or clear the program filter.</p>';
+ $("results").scrollTop=0;
+}
+function focusResult(){
+ const nav=$("results"), last=nav.querySelector('[aria-current="true"]');
+ if(last) last.setAttribute("aria-current","false");
+ const item=nav.querySelector('[data-id="'+id(active)+'"]');
+ if(item){
+  item.setAttribute("aria-current","true");
+  if(item.offsetTop<nav.scrollTop || item.offsetTop+item.offsetHeight>nav.scrollTop+nav.clientHeight)
+   nav.scrollTop=item.offsetTop-nav.offsetTop-nav.clientHeight*.35;
+ }
+}
+const words=new Set("auto bool break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while true false NULL uint uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t size_t".split(" "));
+const tokens=/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|0x[\da-fA-F]+[uUlL]*|\b\d+[uUlL]*\b|[a-zA-Z_]\w*/g;
+function paint(line){
+ let html="", pos=0;
+ for(const m of line.matchAll(tokens)){
+  const t=m[0];
+  html+=esc(line.slice(pos,m.index));pos=m.index+t.length;
+  const cls=t[0]==="/"?"comment":(t[0]==='"'||t[0]==="'")?"str":/^\d/.test(t)?"num":words.has(t)?"kw":"";
+  const target=!cls&&names.get(active[0]+"/"+t);
+  if(target&&target!==active) html+='<a class="ref" href="'+link(target,mode==="asm"?"asm":"source")+'" title="'+hex(target[1])+'">'+esc(t)+'</a>';
+  else html+=cls?'<span class="'+cls+'">'+esc(t)+'</span>':esc(t);
+ }
+ return html+esc(line.slice(pos));
+}
+function gutter(i,num){
+ const label=esc(String(num));
+ if(mode==="asm"&&active[10][i]){
+  return '<a href="'+link(active,"source",addresses[i])+'" title="Show source line '+active[10][i]+'">'+label+'</a>';
+ }
+ if(mode==="source"&&firstPC.has(i+1)){
+  const pc=firstPC.get(i+1);
+  return '<a href="'+link(active,"asm",pc)+'" title="Show instruction '+hex(pc)+'">'+label+'</a>';
+ }
+ return label;
+}
+function show(start,locate=false){
+ offset=Math.max(0,Math.min(start,lines.length-1));
+ const end=Math.min(offset+size,lines.length);
+ let block="";
+ for(let i=offset;i<end;i++){
+  let s=lines[i], num=i+1;
+  if(mode==="asm"){num=s.slice(0,8);s=s.slice(9)}
+  block+='<div class="line '+(mode==="asm"?"asm ":"")+(i===marked?"mark":"")+'"><em>'+gutter(i,num)+'</em><span>'+paint(s)+'</span></div>';
+ }
+ $("code").innerHTML=block;
+ $("range").textContent=fmt(offset+1)+"–"+fmt(end)+" of "+fmt(lines.length)+(mode==="asm"?" instructions and data":" lines");
+ $("prev").disabled=offset===0;$("next").disabled=end===lines.length;
+ const view=$("view"), hit=$("code").querySelector(".mark");
+ view.scrollTop=locate&&hit?Math.max(0,hit.offsetTop-view.clientHeight*.24):0;
+ view.scrollLeft=0;
+}
+function choose(view,pc=null){
+ const [program,addr,symbol,kind,file,line,end,sized,instructions,pseudo,numbers]=active;
+ const listing=instructions.split("\n");
+ addresses=listing.map(s=>parseInt(s.slice(0,8),16));
+ const index=pc!==null&&addr<=pc&&pc<end?addresses.findLastIndex(a=>a<=pc):-1;
+ selectedPC=index<0?null:addresses[index];
+ firstPC=new Map();
+ for(let i=0;i<numbers.length;i++){
+  if(numbers[i]&&!firstPC.has(numbers[i])) firstPC.set(numbers[i],addresses[i]);
+ }
+ const mapped=index>=0?numbers[index]:line;
+ if(index>=0&&mapped) firstPC.set(mapped,selectedPC);
+ mode=view==="pseudo"&&pseudo?"pseudo":view==="asm"||!files[file]?"asm":"source";
+ $("source").hidden=!files[file];$("pseudo").hidden=!pseudo;
+ for(const v of views) $(v).setAttribute("aria-pressed",String(v===mode));
+ $("program").textContent=programs[program]+"   /   "+kind;
+ $("fn").textContent=symbol;$("pc").textContent=hex(addr);
+ $("extent").textContent=sized?fmt(end-addr)+" bytes":"Symbol interval";
+ document.title=symbol+" • "+programs[program]+" • FlippyDrive";
+ const path=mode==="source"?file+":"+(mapped||line):mode==="asm"?(program==="main-ode"||program==="bootloader"?"Arm Thumb":"PowerPC Gekko")+"   "+hex(addr)+" – "+hex(end-1):"Ghidra pseudocode   /   "+program;
+ $("path").textContent=path;$("path").title=path;
+ let notice="";
+ if(mode==="pseudo"&&/halt_baddata|Bad instruction|Could not recover|WARNING:.*(unimpl|halt|decompilation error)/i.test(pseudo))
+  notice="Ghidra could not decode every path. Check the matching source and disassembly.";
+ if(mode==="source"&&!mapped) notice="The compiler recorded no matching source line here. Showing the function entry.";
+ $("notice").textContent=notice;$("notice").hidden=!notice;
+ lines=mode==="asm"?listing:(mode==="source"?files[file]:pseudo).split("\n");
+ if(lines.at(-1)==="") lines.pop();
+ marked=mode==="source"?(mapped||line)-1:mode==="asm"?Math.max(0,index):0;
+ show(Math.max(0,marked-60),true);
+}
+function route(){
+ const [program,addr,view,pc]=location.hash.slice(1).split("/");
+ active=ids.get(program+"/"+addr)||ids.get("main-ode/2000178c")||rows[0];
+ choose(view,/^[0-9a-f]{8}$/.test(pc)?parseInt(pc,16):null);focusResult();sidebar(false);
+}
+$("query").addEventListener("input",filter);$("filter").addEventListener("change",filter);
+$("query").addEventListener("keydown",e=>{
+ if(e.key==="Enter"&&results.length){e.preventDefault();const next=resultLink(results[0]);if(location.hash===next)route();else location.hash=next}
+});
+$("results").addEventListener("click",e=>{const a=e.target.closest("a");if(a&&a.hash===location.hash)route()});
+$("reset").onclick=()=>{$("query").value="";$("filter").value="";filter();focusResult()};
+$("prev").onclick=()=>show(offset-size);$("next").onclick=()=>show(offset+size);
+$("origin").onclick=()=>{choose(mode);location.hash=link(active,mode)};
+for(const view of views) $(view).onclick=()=>{location.hash=link(active,view,selectedPC)};
+$("toggle").onclick=()=>sidebar(!$("sidebar").classList.contains("open"));
+$("address").onclick=async()=>{
+ try {await navigator.clipboard.writeText(hex(active[1]));$("copied").hidden=false;setTimeout(()=>$("copied").hidden=true,1200)}
+ catch {const r=document.createRange();r.selectNodeContents($("pc"));getSelection().removeAllRanges();getSelection().addRange(r)}
+};
+document.addEventListener("keydown",e=>{
+ if(e.key==="Escape"){sidebar(false);$("query").blur()}
+ if((e.key==="/"&&e.target!==$("query"))||((e.ctrlKey||e.metaKey)&&e.key==="k")){e.preventDefault();sidebar(true)}
+});
+window.addEventListener("hashchange",route);
+filter();route();
+</script>
+</body></html>
