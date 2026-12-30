@@ -105,6 +105,26 @@ class PackageTests(ToolTest):
             self.assertEqual(edited.read_bytes(), b'local edit')
             self.assertEqual(self.pkg.read_bytes(), self.data)
 
+    def test_pack_preserves_renamed_replacement_without_out(self):
+        edited = self.root / 'stub-edited.bin'
+        edited.write_bytes(b'local edit')
+        for extra in ([], [str(self.files[1])]):
+            argv = ['fpkg.py', '--pack', str(self.pkg), str(edited), *extra]
+            with self.subTest(extra=extra), patch.object(sys, 'argv', argv), \
+                    redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as exit_:
+                fpkg.main()
+            self.assertEqual(exit_.exception.code, 2)
+            self.assertIn('refusing to overwrite a non-package', err.getvalue())
+            self.assertEqual(edited.read_bytes(), b'local edit')
+            self.assertEqual(self.pkg.read_bytes(), self.data)
+
+    def test_assemble_preserves_unrelated_file(self):
+        existing = self.root / 'other.fpkg'
+        existing.write_bytes(b'my notes')
+        with self.assertRaisesRegex(ValueError, 'refusing to overwrite a non-package'):
+            fpkg.pack(None, existing, self.files)
+        self.assertEqual(existing.read_bytes(), b'my notes')
+
     def test_unpack_refreshes_stale_reference(self):
         fpkg.unpack(self.pkg, self.out)
         entry = self.out / self.files[0].name

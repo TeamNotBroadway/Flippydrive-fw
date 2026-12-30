@@ -4,6 +4,8 @@
     python fpkg.py --pack PKG OUT [FILE ...]    replace entries in a template
     python fpkg.py --assemble OUT FILE ...      build 1.4.6 from ten named files
 
+OUT must be a new file or an existing FPK1 package distinct from all inputs.
+
 The little-endian FPK1 header has a version (major, minor, patch, zero),
 an entry count and two arrays of 16 u32 offsets and padded lengths. Each
 entry starts with a 512-byte FIM1 header followed by a payload padded to a
@@ -131,6 +133,13 @@ def pack(pkg, out, files):
     # into the package destination and silently destroy it.
     if out.name.casefold() in {name.casefold() for name in expected}:
         raise ValueError(f"output has an entry filename: {out}. Specify a separate OUT package.")
+
+    # A renamed input is not in the entry list. Only replace a previous
+    # package, never an unrelated file parsed as OUT.
+    if out.exists():
+        with out.open("rb") as previous:
+            if previous.read(4) != b"FPK1":
+                raise ValueError(f"refusing to overwrite a non-package: {out}. Specify a separate OUT package.")
 
     body = bytearray()
     for k, (name, h, payload) in enumerate(items):
