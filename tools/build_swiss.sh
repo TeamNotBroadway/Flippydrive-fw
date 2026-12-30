@@ -76,12 +76,16 @@ cp -a "$cmake_dir/." "$DEVKITPRO/cmake/"
 cp "$PK/libogc2-cmake/ogc-common.cmake" "$DEVKITPRO/cmake/"
 cp "$PK/libogc2-cmake/libogc.cmake" "$DEVKITPRO/cmake/Platform/"
 
-portlibs=("libdeflate-1.24 xxHash-0.8.3 zlib-ng-2.2.4" "$PORTLIBS_PREFIX"/lib/lib{deflate,xxhash,z}.a)
 build_portlibs=false
-if ! gc_library_current "$B/portlibs.done" "${portlibs[@]}"; then
+if ! gc_swiss_zlib "$W" >/dev/null; then
     build_portlibs=true
     mkdir -p "$PORTLIBS_PREFIX"
+    # Invalidate the old stamp before copying anything. An interrupted
+    # installation must never advertise stock zlib as the Swiss build.
+    rm -f "$B/portlibs.done"
     cp -a "$image/portlibs/ppc/." "$PORTLIBS_PREFIX/"
+    rm -f "$PORTLIBS_PREFIX"/lib/libz.* "$PORTLIBS_PREFIX"/include/{zlib,zconf}.h \
+        "$PORTLIBS_PREFIX/lib/pkgconfig/zlib.pc"
 fi
 
 # libogc2 r2241.4887481. CubeBoot uses a different revision.
@@ -103,8 +107,6 @@ if "$build_portlibs"; then
         https://github.com/Cyan4973/xxHash/archive/refs/tags/v0.8.3.tar.gz
     download zlib-ng-2.2.4.tar.gz a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3 \
         https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz
-    rm -f "$PORTLIBS_PREFIX"/lib/libz.* "$PORTLIBS_PREFIX"/include/{zlib,zconf}.h \
-        "$PORTLIBS_PREFIX/lib/pkgconfig/zlib.pc"
     (
         cd "$B"
         export CFLAGS="$CF" CXXFLAGS="$CF" CPPFLAGS="-I$PORTLIBS_PREFIX/include" LDFLAGS="-L$PORTLIBS_PREFIX/lib"
@@ -127,7 +129,9 @@ if "$build_portlibs"; then
         build_portlib zlib-ng-2.2.4 -DZLIB_ENABLE_TESTS=OFF -DZLIB_COMPAT=ON
     ) >"$W/portlibs.log"
     cp -a "$B/inst$PORTLIBS_PREFIX/." "$PORTLIBS_PREFIX/"
-    gc_library_stamp "${portlibs[@]}" > "$B/portlibs.done"
+    gc_library_stamp "$gc_portlibs_version" "$PORTLIBS_PREFIX"/lib/lib{deflate,xxhash,z}.a \
+        > "$B/portlibs.done.part"
+    mv "$B/portlibs.done.part" "$B/portlibs.done"
 fi
 
 dvm_rev=87e908c063d841e4645194bd20992a14d6f884ed

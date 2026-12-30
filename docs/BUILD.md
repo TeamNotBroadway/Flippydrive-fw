@@ -104,6 +104,11 @@ mkdir -p "$HOME"
 The build verifies the libogc2 checkout and stores the compiler version,
 source versions and archive checksums alongside cached GameCube libraries.
 Changing a recorded input or replacing an archive triggers a rebuild.
+The backup utility accepts the Swiss zlib-ng archive only after the
+portlibs build finishes. If `--reuse-third-party` reports stale libraries,
+run the source build once without that flag. A comparison without
+`--skip-gc` forces a fresh GameCube build from the current inputs so
+earlier edits in another `--assets` directory cannot leave stale objects.
 
 ## Rebuilding without the release package
 

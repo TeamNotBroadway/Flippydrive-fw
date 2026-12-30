@@ -10,6 +10,8 @@ cd -P "$(dirname "$0")/.."
 source tools/env.sh
 O=original/extracted
 B=~/fd-build
+FD_THIRD_PARTY=$(realpath -m -- "${FD_THIRD_PARTY:-$B/third-party}")
+export FD_THIRD_PARTY
 LOG=$B/check_all.log
 skip_gc=false
 third_party=false
@@ -39,13 +41,15 @@ step python3 -I tools/fpkg.py original/update.fpkg $O
 step python3 -I tools/gcdisc.py $O/flippydrive-bootloader.bin $O/gc
 
 if ! "$skip_gc"; then
-    step make -C gamecube/apploader
+    # An edited build can leave newer objects compiled from another
+    # --assets directory. Rebuild from this checkout's inputs every time.
+    step make -B -C gamecube/apploader
     step bash tools/match_gc.sh
-    step make -C gamecube/payload
-    step make -C gamecube/stub
-    step make -C gamecube/disc
-    step make -C gamecube/stub-bin
-    step make -C gamecube/remote check
+    step make -B -C gamecube/payload
+    step make -B -C gamecube/stub
+    step make -B -C gamecube/disc
+    step make -B -C gamecube/stub-bin
+    step make -B -C gamecube/remote check
 fi
 if "$third_party"; then
     # backup.dol uses the zlib-ng archive built by Swiss.
@@ -53,7 +57,14 @@ if "$third_party"; then
     step bash tools/build_swiss.sh
 fi
 if ! "$skip_gc"; then
-    step make -C gamecube/backup check
+    if ! zlib=$(gc_swiss_zlib "$FD_THIRD_PARTY/swiss"); then
+        if "$third_party"; then
+            echo "Swiss portlibs did not pass verification. See $LOG." >&2
+            exit 1
+        fi
+        zlib=$DEVKITPRO/portlibs/ppc/lib/libz.a
+    fi
+    step make -B -C gamecube/backup ZLIB="$zlib" check
     grep 'byte-identical linked bodies' "$LOG"
 fi
 same $B/gc-stub-bin/stub.bin $O/stub.bin "GameCube return stub.bin"

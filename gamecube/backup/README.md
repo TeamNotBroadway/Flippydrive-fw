@@ -36,7 +36,14 @@ make -C gamecube/backup check RELEASE=true \
     OGC="$HOME/fd-build/libogc2-70f80d8"
 ```
 
-The paths shown are the defaults. For the matching dependency, run `bash tools/build_swiss.sh` first or pass `ZLIB=/absolute/path/to/libz.a`. The Makefile prefers the archive in `$FD_THIRD_PARTY/swiss/dkp/portlibs/ppc/lib`, with `FD_THIRD_PARTY` defaulting to `$HOME/fd-build/third-party`. The stock portlibs zlib 1.3 fallback changes library addresses. Use `RELEASE=true` to require a complete byte match. This is the default when the Swiss archive is selected.
+The paths shown are the defaults. Run `bash tools/build_swiss.sh` first
+or set `ZLIB=/absolute/path/to/libz.a`. The Makefile prefers the archive in
+`$FD_THIRD_PARTY/swiss/dkp/portlibs/ppc/lib` after Swiss records a completed
+portlibs build. `FD_THIRD_PARTY` defaults to `$HOME/fd-build/third-party`.
+The build drivers also check the recorded compiler and archive digests.
+Stock portlibs zlib 1.3 changes library addresses. Use `RELEASE=true`
+to require a complete byte match. The Swiss archive selects that check
+by default.
 
 Output goes under `build/backup/`. The Makefile compiles the payload's GX, text and shared DI sources directly. `backup_video.c` adds two framebuffer diagnostics before video configuration. `order.ld` interleaves the additional DI routines with those shared with the payload. No executable bytes are extracted from the reference.
 

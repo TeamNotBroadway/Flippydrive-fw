@@ -10,7 +10,8 @@ PORTLIBS := $(DEVKITPRO)/portlibs/ppc
 # Swiss builds the vendor zlib-ng in zlib compatibility mode. Prefer that
 # archive. Stock portlibs zlib also links, with different code and addresses.
 SWISS := $(or $(FD_THIRD_PARTY),$(HOME)/fd-build/third-party)/swiss
-ZLIB ?= $(firstword $(wildcard $(SWISS)/dkp/portlibs/ppc/lib/libz.a $(PORTLIBS)/lib/libz.a))
+SWISS_ZLIB := $(and $(wildcard $(SWISS)/libbuild/portlibs.done),$(wildcard $(SWISS)/dkp/portlibs/ppc/lib/libz.a))
+ZLIB ?= $(or $(SWISS_ZLIB),$(PORTLIBS)/lib/libz.a)
 RELEASE ?= $(if $(filter $(SWISS)/dkp/portlibs/ppc/lib/libz.a,$(ZLIB)),true,false)
 CC := $(PPC)-gcc
 MACHDEP := -DGEKKO -mogc -mcpu=750 -meabi -mhard-float

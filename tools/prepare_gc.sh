@@ -34,6 +34,16 @@ gc_library_current() {
     [[ -s $stamp ]] && state=$(gc_library_stamp "$@") && [[ $(<"$stamp") == "$state" ]]
 }
 
+# The SDK overlay starts with stock zlib. Only a completed Swiss build
+# has the zlib-ng archive that reproduces backup.dol.
+gc_portlibs_version="libdeflate-1.24 xxHash-0.8.3 zlib-ng-2.2.4"
+gc_swiss_zlib() {
+    local swiss=$1 lib=$1/dkp/portlibs/ppc/lib
+    gc_library_current "$swiss/libbuild/portlibs.done" "$gc_portlibs_version" \
+        "$lib"/lib{deflate,xxhash,z}.a || return 1
+    echo "$lib/libz.a"
+}
+
 # Use an editable export if present. Fail on an incomplete export instead
 # of silently ignoring edits and switching to the pinned Git objects.
 select_upstream() {

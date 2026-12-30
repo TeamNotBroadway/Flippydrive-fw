@@ -56,7 +56,6 @@ B=$HOME/fd-build
 jobs=${JOBS:-8}
 FD_THIRD_PARTY=$(realpath -m -- "${FD_THIRD_PARTY:-$B/third-party}")
 export FD_THIRD_PARTY
-zlib=$FD_THIRD_PARTY/swiss/dkp/portlibs/ppc/lib/libz.a
 # Keep the linked inputs and output locations in sync across all seven makes.
 unset BUILD TEXTURES PAYLOAD APPLOADER DOL
 mkdir -p "$B"
@@ -107,7 +106,10 @@ if ! "$reuse"; then
     bash tools/build_swiss.sh "${flags[@]}"
 fi
 # Require the zlib-ng archive built by Swiss, even for edited builds.
-[[ -s $zlib ]] || { echo "Missing $zlib. Run a full GameCube build first." >&2; exit 1; }
+if ! zlib=$(gc_swiss_zlib "$FD_THIRD_PARTY/swiss"); then
+    echo "Missing or stale Swiss libraries. Run a full GameCube build without --reuse-third-party." >&2
+    exit 1
+fi
 build_with_art backup "$assets/backup/art" TITLE_DIR="$assets/backup" -o "$assets/backup/titles.inc" \
     ZLIB="$zlib"
 check build/backup/backup.dol
